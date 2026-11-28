@@ -116,6 +116,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local-services
 
 ## 启动
 
+Windows 上日常使用时，双击项目根目录的 [启动知帧.cmd](启动知帧.cmd)，即可启动本地服务并打开工作台。首次安装或更新程序后，先运行 `npm run build`。
+
+开发时可在两个终端分别启动网页和 Worker。
+
 终端一：
 
 ```powershell

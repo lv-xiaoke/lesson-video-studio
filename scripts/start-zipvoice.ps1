@@ -1,4 +1,4 @@
-param([switch]$Restart)
+﻿param([switch]$Restart)
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'zipvoice-process.ps1')

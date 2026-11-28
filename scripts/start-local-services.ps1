@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $repoRoot
 if (!(Test-Path -LiteralPath '.next/BUILD_ID')) { throw '请先运行 npm run build' }
@@ -37,7 +37,7 @@ try {
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
         Start-Sleep -Seconds 1
         if ($web.HasExited -or $worker.HasExited) { throw "服务启动失败，请查看 $serviceRoot" }
-        try { $response = Invoke-WebRequest -Uri 'http://127.0.0.1:3000' -TimeoutSec 1 } catch { continue }
+        try { $response = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:3000' -TimeoutSec 1 } catch { continue }
         if ($response.StatusCode -eq 200) {
             @{ startedAt = (Get-Date).ToString('o'); url = 'http://127.0.0.1:3000'; webPid = $web.Id; workerPid = $worker.Id; logDirectory = $serviceRoot; workingDirectory = $repoRoot } | ConvertTo-Json | Set-Content -LiteralPath $metadata -Encoding utf8
             Write-Output '网页与后台已就绪：http://127.0.0.1:3000'; exit 0
