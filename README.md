@@ -2,7 +2,7 @@
 
 使用 Next.js、React 与 Remotion，将教学内容组织成小节，在网页中编辑、保存、预览并提交后台制作视频。
 
-当前支持本地单人制作：DeepSeek 生成课程草稿或改写单节 → 人工预览并应用 → 选择腾讯云、MiniMax 或本地 ZipVoice 配音 → 按实际音频时长预览 → 导出带配音 MP4。ZipVoice 支持上传参考录音和对应文字，保存并复用多个音色，无配音 API 费用。支持小节管理与五种画面模板，写稿、配音、导出分别手动触发。
+首页提供两种制作方式。输入一句话即可自动制作 45、60、75 或 90 秒的像素短片，由 DeerFlow 或直连 DeepSeek 编排分镜，ZipVoice 在本机配音，Remotion 与 FFmpeg 输出带字幕、配乐和动作音效的 1080p MP4。需要逐节控制内容时，下方的课程项目仍支持 DeepSeek 备课、人工编辑、腾讯云、MiniMax 或 ZipVoice 旁白和手动导出。
 
 日常制作视频请看 [当前版本操作指南](docs/操作指南.md)，包含从创建项目到导出 MP4 的步骤、服务启动方法及常见问题。功能或操作变化时，同步维护这份指南。
 
@@ -26,6 +26,23 @@ Copy-Item .env.example .env.local
 ```
 
 真实配置不要提交 Git。默认数据放在项目根目录 `data/`，可通过 `DATA_DIR` 修改。Web 和 Worker 必须在同一项目根目录运行，并使用同一份配置。
+
+### 自动像素短片的本机依赖
+
+1. 按下文配置 DeepSeek 和 ZipVoice，在音色库保存本地音色。确认 `ffmpeg -version`、`ffprobe -version` 均可运行，机器上有可用的中文字体。
+2. 在项目目录运行 `npx remotion browser ensure` 准备随 Remotion 使用的渲染浏览器。短片使用独立的 `src/video/pixel/index.tsx` 入口。
+3. 默认导演使用本机 Docker 和以下固定的 DeerFlow 后端镜像。直连 DeepSeek 模式可跳过 Docker。准备好镜像后，第二条命令可在禁网容器内检查执行链路，不需要真实密钥。
+
+```powershell
+docker pull ghcr.io/bytedance/deer-flow-backend@sha256:f7c646f0ea6cf00a6b4825343f62d53126002427d18cc129b174e53883970a81
+node --input-type=module -e "import {runDirector} from './src/server/pixel/deerflow.ts'; console.log(await runDirector('', '', true))"
+```
+
+工作台只传入创作要求与制片规则。启用按需精简时还可发送生成的初稿。导演每步只发起一次模型调用，不自动换服务。使用本机凭据，经标准输入交给临时容器。参考音色和已有课程不挂载给导演。只需打开工作台，无需登录另一个页面。
+
+后台会缓存合法的模型 JSON、已接受分镜与通过音频校验的逐句录音。成片、封面、字幕、时间轴、口播稿和检查报告放在本地数据目录的 `pixel/<影片编号>/` 下。复用导演回复与已接受的分镜无需再次请求初稿。若明确允许精简且初稿不满足时长或措辞要求，后台还可请求一次精简。工作台只对已完成影片开放指定的成片文件，支持拖动进度条。
+
+`npm test` 覆盖协议、队列、恢复、配音和时间轴等离线测试。运行 `node tools/pixel/proof.mjs` 可用示例分镜渲染 20 张画面和封面，结果保存在本地 `data/productions/scene-proof/`，不调用云端模型。
 
 ### 配置 DeepSeek 写稿（可选）
 
@@ -204,7 +221,10 @@ node scripts/verify-visuals.mjs
 - `src/shared/`：项目、小节、任务的数据定义。
 - `src/video/`：预览与导出共用的教学画面和时间安排。
 - `src/server/`：SQLite、文件存储、配音队列、腾讯云 / MiniMax 接入和视频导出。
-- `src/worker/`：后台任务执行入口。
+- `src/worker/` 负责后台任务调度。
+- `src/server/pixel/` 负责导演、定时、音频、渲染和成片检查。
+- `src/video/pixel/` 提供角色、布景、道具、动画和封面。
+- `tools/pixel/` 提供容器内导演脚本与离线分镜检查。
 - `data/`：真实数据库、生成视频和导出清单，不提交 Git。
 - `docs/architecture/project-structure.md`：目标目录设计；未实现的目录随功能增加。
 - `docs/plans/2026-11-24-progress.md`：本次执行记录与验证情况。

@@ -14,6 +14,9 @@ import { VoiceImportStore } from '../server/voices/imports.ts';
 import { processVoiceImport } from '../server/voices/transcribe.ts';
 import { publicVoiceImportMessage } from '../shared/voice-import.ts';
 
+import { PixelStore } from '../server/pixel/store.ts';
+import { produce, failureMessage } from '../server/pixel/produce.ts';
+
 // Dedicated SQLite transaction provides an OS-released lock on process exit.
 const guard = acquireWorkerGuard(join(dataRoot(), 'worker-guard.sqlite'));
 const store = getStore();
@@ -21,6 +24,7 @@ const speech = new SpeechStore(store);
 const ai = new AiStore(store);
 const voices = new VoiceStore(store);
 const imports = new VoiceImportStore(store);
+const pixels = new PixelStore(store);
 let stopping = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { stopping = true; console.log('正在等待当前任务结束后退出…'); });
 store.recoverInterrupted();
@@ -28,6 +32,7 @@ speech.recoverInterrupted();
 ai.recoverInterrupted();
 voices.recoverInterrupted();
 imports.recoverInterrupted();
+pixels.recoverInterrupted();
 console.log('知帧后台制作程序已启动，等待导出任务。');
 try {
   while (!stopping) {
@@ -52,6 +57,16 @@ try {
       console.log('开始 AI 备课 ' + aiJob.id);
       try { await processAiJob(aiJob, ai); console.log('AI 草稿已生成 ' + aiJob.id); }
       catch (error) { const message = error instanceof Error ? error.message : 'AI 生成失败'; ai.fail(aiJob.id, message); console.error(message); }
+    }
+    const movie = pixels.claim();
+    if (movie) {
+      console.log('开始制作像素短片 ' + movie.id);
+      try { await produce(movie, pixels); console.log('像素短片已完成 ' + movie.id); }
+      catch (error) {
+        const message = failureMessage(error);
+        pixels.fail(movie.id, message);
+        console.error('像素短片 ' + movie.id + ' ' + message);
+      }
     }
     const job = store.claim();
     if (!job) { if (!speechJob && !aiJob && !preview && !imported) await pause(1000); continue; }

@@ -16,15 +16,19 @@ function endpoint() {
   return url.href;
 }
 export async function generateDraft(job: AiJob, options: { fetcher?: typeof fetch } = {}) {
+  const {value,usage} = await requestJson(job.model, draftMessages(job), options);
+  return {lesson: normalizeAiResult(value, job.input, job.sourceLesson), usage};
+}
+export async function requestJson(model: string, messages: {role: string; content: string}[], options: { fetcher?: typeof fetch } = {}) {
   const config = aiConfig();
   if (!config.configured) throw new Error('请在 .env.local 配置 DEEPSEEK_API_KEY，并重启网页与后台程序');
-  if (job.model !== config.model) throw new Error('DeepSeek 模型配置已变化，请重新提交任务');
+  if (model !== config.model) throw new Error('DeepSeek 模型配置已变化，请重新提交任务');
   const url = endpoint();
   let response: Response;
   try {
     response = await (options.fetcher || fetch)(url, { method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.DEEPSEEK_API_KEY!.trim() },
-      body: JSON.stringify({ model: job.model, messages: draftMessages(job), response_format: { type: 'json_object' }, max_tokens: 8192, stream: false, thinking: { type: 'disabled' } }),
+      body: JSON.stringify({ model, messages, response_format: { type: 'json_object' }, max_tokens: 8192, stream: false, thinking: { type: 'disabled' } }),
       signal: AbortSignal.timeout(120_000), redirect: 'error',
     });
   } catch { throw new Error('DeepSeek 请求中断或超时，不会自动重试，请核对用量后手动重试'); }
@@ -44,8 +48,7 @@ export async function generateDraft(job: AiJob, options: { fetcher?: typeof fetc
   if (typeof content !== 'string' || !content.trim()) throw new Error('DeepSeek 返回空内容，请调整要求后手动重试');
   let value: unknown;
   try { value = JSON.parse(content); } catch { throw new Error('DeepSeek 返回的内容不是合法 JSON，请手动重试'); }
-  const lesson = normalizeAiResult(value, job.input, job.sourceLesson);
   const p = raw.usage?.prompt_tokens, c = raw.usage?.completion_tokens;
   const usage: AiUsage | null = Number.isInteger(p) && Number.isInteger(c) && p! >= 0 && c! >= 0 ? { promptTokens: p!, completionTokens: c! } : null;
-  return { lesson, usage };
+  return { value, usage };
 }

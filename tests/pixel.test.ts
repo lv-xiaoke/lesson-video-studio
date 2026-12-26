@@ -1,0 +1,361 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ProjectStore } from '../src/server/db/store.ts';
+import { VoiceStore } from '../src/server/voices/store.ts';
+
+const feature = () => import('../src/shared/pixel.ts');
+const queue = () => import('../src/server/pixel/store.ts');
+const timing = () => import('../src/server/pixel/timing.ts');
+const provider = () => import('../src/server/pixel/direct.ts');
+const settings = { prompt: '为什么树叶会变黄？', seconds: 45 as const, engine:'deerflow' as const, voiceId: 'voice-1' };
+const shots = ['hook','chat','inspect','store','route','compare','search','wrap'].map((scene,i) => ({
+  scene, camera: i%2 ? 'push':'wide', mood:'curious', action:'inspect', prop:'leaf', place:'garden',
+  title:'树叶的秘密', left:'翠绿', right:'金黄', lines:['昨天看起来还是绿色。','怎么过了一晚就变黄了？']
+}));
+const raw = { title:'树叶的四季', summary:'叶绿素减少，其他颜色显露出来。', shots };
+const story = async () => (await feature()).readBoard(raw,45);
+
+test('a sentence can launch a movie without a saved course; untrusted endpoints and invalid budgets are rejected', async()=>{
+  const {readBrief} = await feature();
+  assert.deepEqual(readBrief({prompt:'  为什么树叶会变黄？ '}),{prompt:settings.prompt,seconds:75,engine:'deerflow'});
+  for(const bad of [{prompt:'  '},{prompt:'X'.repeat(501)},{seconds:20},{engine:'random-url'},{url:'https://wrong.example/'},{voiceId:'../private'}])
+    assert.throws(()=>readBrief({...settings,...bad}));
+});
+test('director accepts different subjects without special cases, refuses arbitrary rendering instructions',async()=>{
+  const {readBoard}=await feature();
+  const a=await story();
+  assert.equal(a.title,'树叶的四季'); assert.equal(a.shots[2].prop,'leaf');
+  const b=readBoard({...raw,title:'轮船为什么能浮起来',shots:shots.map(s=>({...s,prop:'boat',left:'重力',right:'浮力'}))},45);
+  assert.equal(b.shots[2].prop,'boat');assert.equal(b.shots[2].right,'浮力');
+  for(const bad of [{scene:'../../x'},{lines:['只说一句']},{lines:['','n']},{title:'x'.repeat(40)},{action:'exec'},{script:'alert(1)'},{prop:'external.svg'}])
+    assert.throws(()=>readBoard({...raw,shots:shots.map((s,i)=>i===1?{...s,...bad}:s)},45));
+  assert.throws(()=>readBoard({...raw,shots:shots.slice(0,2)},45));
+});
+test('the timeline places every utterance and action inside its shot and exactly meets the requested duration',async()=>{
+  const {layout,asSrt}=await timing();
+  const plan=await story();
+  const durations=Array.from({length:16},(_,i)=>i%2?2.46:2.02);
+  const movie=layout(plan,durations,45);
+  assert.equal(movie.frames,1350);assert.equal(movie.shots.length,8);
+  assert.equal(movie.captions.length,16);assert.equal(movie.shots[0].from,0);
+  let frame=0;
+  for (const s of movie.shots) {
+    assert.equal(s.from,frame); frame+=s.frames;
+    assert.ok(s.first<s.second && s.second<s.frames);
+  }
+  assert.equal(frame,1350);
+  for (const [i,c] of movie.captions.entries()){
+    assert.ok(c.startMs<c.endMs && c.endMs<=45000);
+    if(i)assert.ok(c.startMs>=movie.captions[i-1].endMs);
+    assert.ok(c.endMs-c.startMs>=Math.floor(durations[i]*1000)-1);
+  }
+  assert.match(asSrt(movie.captions),/00:00:0\d,\d{3} --> 00:00:0\d,\d{3}\n昨天看起来还是绿色/);
+  assert.throws(()=>layout(plan,durations.slice(1),45));
+  assert.throws(()=>layout(plan,durations.map(()=>12),45));
+});
+test('one active task per brief, exact voice binding, durable progress, no alteration of normal courses',async()=>{
+  const {PixelStore}=await queue();
+  const db=new ProjectStore(':memory:');
+  try {
+    const voices=new VoiceStore(db);
+    voices.create({id:'voice-1',hash:'f'.repeat(64),durationSeconds:7,path:'voices/local.wav',name:'旁白',referenceText:'测试原文不可外发'});
+    const store=new PixelStore(db); const old=db.create('保留课程');
+    const a=store.enqueue(settings,'deepseek-flash');
+    const b=store.enqueue(settings,'deepseek-flash');
+    assert.equal(a.id,b.id);assert.equal(store.list().length,1);
+    assert.doesNotMatch(JSON.stringify(store.detail(a.id)),/不可外发|local\.wav|f{64}/);
+    assert.equal(store.claim()?.id,a.id);assert.equal(store.claim(),undefined);
+    store.progress(a.id,'voice',.21,'已完成导演稿');
+    store.progress(a.id,'voice',.18,'不能倒退');
+    assert.equal(new PixelStore(db).detail(a.id).progress,.21);
+    assert.throws(()=>store.resume(a.id));
+    store.recoverInterrupted();assert.equal(store.detail(a.id).status,'failed');
+    store.resume(a.id);assert.equal(store.claim()?.id,a.id);store.finish(a.id);
+    assert.equal(store.detail(a.id).status,'succeeded');
+    assert.throws(()=>store.resume(a.id));
+    assert.notEqual(store.enqueue(settings,'deepseek-flash').id,a.id);
+    voices.archive('voice-1');assert.throws(()=>store.enqueue({...settings,prompt:'另一课'},'deepseek-flash'));
+    assert.deepEqual(db.list(),[old]);
+  } finally {db.close()}
+});
+test('delivery supports seeking and does not allow arbitrary files, malformed ranges or unfinished exports',async()=>{
+  const {assetType,byteRange}=await import('../src/server/pixel/files.ts');
+  assert.equal(assetType('film.mp4','succeeded'),'video/mp4');
+  assert.throws(()=>assetType('film.mp4','running'));
+  for(const n of ['../db','../film.mp4','constructor','voice.wav','__proto__'])assert.throws(()=>assetType(n,'succeeded'));
+  assert.deepEqual(byteRange('bytes=0-3',10),[0,3]);
+  assert.deepEqual(byteRange('bytes=6-',10),[6,9]);
+  assert.deepEqual(byteRange('bytes=-2',10),[8,9]);
+  assert.deepEqual(byteRange('bytes=5-100',10),[5,9]);
+  for(const bad of ['bytes=11-','bytes=9-2','bytes=1-2,3-4','bytes=-0'])assert.throws(()=>byteRange(bad,10));
+});
+test('director transmits only the idea and brief, validates the reply and never silently switches or retries',async()=>{
+  const {directFilm}=await provider();
+  const calls:string[]=[];
+  const remote=async(s:string)=>{calls.push(s);return {value:raw,usage:{promptTokens:20,completionTokens:120}}};
+  const r=await directFilm(settings,'deepseek-flash',{deerflow:remote,deepseek:async()=>{throw new Error('unauthorized fallback')}});
+  assert.equal(r.board.title,'树叶的四季');assert.equal(calls.length,1);
+  assert.match(calls[0],/为什么树叶会变黄/);assert.doesNotMatch(calls[0],/voice-1|app\.sqlite/);
+  let n=0;
+  await assert.rejects(()=>directFilm(settings,'deepseek-flash',{deerflow:async()=>{n++;throw Error('offline')},deepseek:remote}));
+  assert.equal(n,1);assert.equal(calls.length,1);
+});
+
+test('a locked script becomes a stereo mix with exact duration, audible narration, bounded gain and silence checks',async()=>{
+  const {mix,chooseSpeed,spokenText}=await import('../src/server/pixel/sound.ts');
+  const {layout}=await timing(); const board=await story();
+  assert.equal(chooseSpeed(61,75),1);
+  assert.ok(chooseSpeed(72,75)>1);
+  assert.ok(chooseSpeed(50,75)<1);
+  assert.equal(spokenText('AI Agent，也叫智能体。').includes('Agent'),false);
+  const film=layout(board,Array(16).fill(2.24),45);
+  const tone=Buffer.alloc(107520);
+  for(let j=0;j<tone.length/2;j++)tone.writeInt16LE(Math.round(7800*Math.sin(j*.29)),2*j);
+  const lines=Array(16).fill(tone);
+  assert.throws(()=>mix(film,lines.slice(1)));
+  assert.throws(()=>mix(film,[Buffer.alloc(tone.length),...lines.slice(1)]));
+  const pcm=mix(film,lines);
+  assert.equal(pcm.length,45*24000*4);
+  let peak=0,side=0,energy=0;
+  for(let j=0;j<pcm.length;j+=4){
+    const l=pcm.readInt16LE(j),r=pcm.readInt16LE(j+2);
+    peak=Math.max(peak,Math.abs(l),Math.abs(r));side+=Math.abs(l-r); energy+=l*l;
+  }
+  assert.ok(peak<32000 && peak>4500);
+  assert.ok(side>10000);
+  assert.ok(Math.sqrt(energy/(pcm.length/4))>1600);
+});
+test('invalid, black or truncated video and missing audio cannot be marked ready',async()=>{
+  const {verify}=await import('../src/server/pixel/verify.ts');
+  const v={codec_type:'video',codec_name:'h264',width:1920,height:1080,duration:'45',nb_frames:'1350',avg_frame_rate:'30/1'};
+  const a={codec_type:'audio',codec_name:'aac',sample_rate:'48000',channels:2,duration:'45.01'};
+  const luma=Buffer.alloc(1350*16*9,110);
+  const film=(await timing()).layout(await story(),Array(16).fill(2.24),45);
+  const report=verify([v,a],luma,film,1250000,1);
+  assert.equal(report.voiceCount,16);assert.equal(report.frames,1350);
+  for(const input of [[v],[v,{...a,duration:'39'}],[{...v,nb_frames:'1349'},a],[{...v,width:960},a]])
+    assert.throws(()=>verify(input,luma,film,1250000,1));
+  luma.fill(0,0,16*9);
+  assert.throws(()=>verify([v,a],luma,film,1250000,1));
+});
+test('production reuses accepted storyboards and validated voice lines after an interruption',async()=>{
+  const {cachedBoard,voiceKey}=await import('../src/server/pixel/produce.ts');
+  const board=await story();const prompt={...settings,seconds:45 as const};
+  const job={brief:prompt,model:'deepseek-flash'};
+  const accepted={board,engine:settings.engine,model:job.model,brief:prompt,usage:null};
+  assert.deepEqual(cachedBoard(accepted,job)?.board,board);
+  assert.throws(()=>cachedBoard({...accepted,brief:{...prompt,prompt:'不同的主题'}},job));
+  assert.throws(()=>cachedBoard({...accepted,board:{...board,shots:[]}},job));
+  assert.notEqual(voiceKey('hash','想法'),voiceKey('hash','动手'));
+  assert.notEqual(voiceKey('hash','想法'),voiceKey('other','想法'));
+});
+
+test('HTTP queues a one-sentence movie, enforces local mutation, and supports opening and resuming the same job',async()=>{
+  const home=await import('../src/app/api/pixel/route.ts');
+  const detail=await import('../src/app/api/pixel/[id]/route.ts');
+  const assets=await import('../src/app/api/pixel/[id]/[asset]/route.ts');
+  const db=new ProjectStore(':memory:');
+  const holder=globalThis as typeof globalThis & {lessonStore?:ProjectStore};
+  const previous=holder.lessonStore,prevKey=process.env.DEEPSEEK_API_KEY;
+  try{
+    holder.lessonStore=db;
+    process.env.DEEPSEEK_API_KEY='test-not-a-model-key';
+    new VoiceStore(db).create({id:'v1',name:'本地测试',hash:'a'.repeat(64),durationSeconds:6,referenceText:'私人引用',path:'voices/private.wav'});
+    const request=(body:unknown,origin='http://127.0.0.1:3000')=>new Request('http://127.0.0.1:3000/api/pixel',{
+      method:'POST',headers:{'Content-Type':'application/json',origin},body:JSON.stringify(body)});
+    const req=new Request('http://127.0.0.1:3000/api/pixel');
+    assert.equal((await home.POST(request({prompt:'测试'},'https://example.org'))).status,400);
+    assert.equal((await home.POST(request({prompt:'x'.repeat(6000)}))).status,400);
+    const response=await home.POST(request({prompt:'如何看懂一张地图'}));
+    assert.equal(response.status,202);
+    const job=await response.json();
+    assert.equal(job.brief.seconds,75);assert.equal(job.brief.engine,'deerflow');
+    const context={params:Promise.resolve({id:job.id})};
+    const r=await detail.GET(req,context);
+    assert.equal((await r.json()).status,'queued');
+    assert.equal((await detail.POST(request({}),context)).status,409);
+    assert.equal((await assets.GET(req,{params:Promise.resolve({id:job.id,asset:'film.mp4'})})).status,404);
+    const store=new (await queue()).PixelStore(db);
+    store.claim();store.fail(job.id,'已中断');
+    assert.equal((await detail.POST(request({}),context)).status,202);
+    const state=JSON.stringify(await (await home.GET()).json());
+    assert.doesNotMatch(state,/私人引用|private.wav|test-not-a-model-key|a{64}/);
+  }finally{
+    holder.lessonStore=previous;
+    if(prevKey===undefined)delete process.env.DEEPSEEK_API_KEY;else process.env.DEEPSEEK_API_KEY=prevKey;
+    db.close();
+  }
+});
+
+test('an accurate headline cannot hide a story that never teaches the requested subject',async()=>{
+  const {directFilm}=await provider();
+  const ask={...settings,prompt:'为什么 DNS 需要缓存？',seconds:45 as const};
+  const unrelated={...raw,title:ask.prompt,summary:'缓存减少重复查询。'};
+  const answer=(value:unknown)=>async()=>({value,usage:null});
+  await assert.rejects(()=>directFilm(ask,'model',{deerflow:answer(unrelated),deepseek:answer(raw)}),/旁白|选题/);
+  const valid={...unrelated,shots:shots.map((s,i)=>i!==1?s:{...s,lines:['DNS 会暂存查到的地址。','下次命中缓存，就能少查一次。']})};
+  const {board}=await directFilm(ask,'model',{deerflow:answer(valid),deepseek:answer(raw)});
+  assert.equal(board.title,ask.prompt);
+  const chinese={...ask,prompt:'为什么轮船能浮起来？'};
+  await assert.rejects(()=>directFilm(chinese,'model',{deerflow:answer(raw),deepseek:answer(raw)}),/旁白|选题/);
+});
+
+test('long mixed narration is measured by display width and excessive output is still blocked',async()=>{
+  const {readBoard}=await feature();
+  const mixed='A local voice 可以在电脑上生成清晰的普通话。';
+  const withLine=(line:string)=>({...raw,shots:shots.map((s,i)=>i===2?{...s,lines:[line,'先检查本地音色。']}:s)});
+  assert.equal(readBoard(withLine(mixed),45).shots[2].lines[0],mixed);
+  assert.throws(()=>readBoard(withLine('大'.repeat(54)),45));
+});
+test('a paid reply is captured before validation and rechecking it makes no new requests',async()=>{
+  const {directFilm,replayReply}=await provider();
+  const brief={...settings,seconds:45 as const};let count=0;
+  let receipt:unknown;
+  const providerFn=async()=>{count++;return {value:{...raw,shots:[]},usage:{promptTokens:145,completionTokens:75}}};
+  await assert.rejects(()=>directFilm(brief,'model',{deerflow:providerFn,deepseek:providerFn},(r:unknown)=>{receipt=r}));
+  assert.ok(receipt);
+  assert.throws(()=>replayReply(brief,'model',receipt),/分镜数量/);
+  const saved={...receipt,value:raw};
+  assert.equal(replayReply(brief,'model',saved).usage?.completionTokens,75);
+  assert.throws(()=>replayReply({...brief,prompt:'完全不同的内容'},'model',saved));
+  assert.throws(()=>replayReply(brief,'other-model',saved));
+  assert.equal(count,1);
+});
+
+test('the pacing editor is opt-in, requests a single compact script and preserves camera and timing intent',async()=>{
+  const {editingReason,condense,applyEdit}=await import('../src/server/pixel/edit.ts');
+  const source=await story();
+  const tooLong={...source,shots:source.shots.map(s=>({...s,lines:s.lines.map(l=>l+l) as [string,string]}))};
+  assert.equal(editingReason(source,45),null);
+  assert.match(editingReason(tooLong,45)!,/长/);
+  assert.match(editingReason({...source,shots:source.shots.map(s=>({...s,lines:['还有一起真实事故。',s.lines[1]]}))},45)!,/来源/);
+  let calls=0,receipt:unknown;
+  const value={summary:source.summary,cuts:source.shots.map(s=>[s.title,s.left,s.right,...s.lines])};
+  const handler=async(p:string)=>{assert.doesNotMatch(p,/voice-1|private.wav/);calls++;return {value,usage:{promptTokens:8,completionTokens:24}}};
+  const cfg={...settings,seconds:45 as const};
+  await assert.rejects(()=>condense(tooLong,cfg,'model',()=>{},handler));
+  assert.equal(calls,0);
+  const allowed={...cfg,polish:true};
+  const result=await condense(tooLong,allowed,'model',(r:unknown)=>{receipt=r},handler);
+  assert.equal(calls,1);assert.deepEqual(result.board,source);
+  assert.deepEqual(applyEdit(tooLong,allowed,'model',receipt),result);
+  assert.throws(()=>applyEdit(source,allowed,'model',receipt));
+  assert.throws(()=>applyEdit(tooLong,allowed,'different',receipt));
+  assert.equal(calls,1);
+});
+
+test('recover the named subject of an edit only from an explicit matching source and cue',async()=>{
+  const {resolveSubject}=await import('../src/server/pixel/edit.ts');
+  const source=await story();
+  source.shots[1].lines=['DNS 可以缓存域名查询结果。','下次不用从头查。'];
+  const shortened=structuredClone(source);
+  shortened.shots[1].left='DNS';
+  shortened.shots[1].lines[0]='关键是它能保存查询结果，';
+  const fixed=resolveSubject('DNS 为什么要缓存？',shortened,source);
+  assert.equal(fixed.shots[1].lines[0],'关键是 DNS 能保存查询结果，');
+  assert.equal(shortened.shots[1].lines[0],'关键是它能保存查询结果，');
+  assert.deepEqual(resolveSubject('DNS 为什么要缓存？',shortened,await story()),shortened);
+  assert.deepEqual(resolveSubject('TCP 为什么有序？',shortened,source),shortened);
+});
+
+test('two takes of one brief can be revisited without mixing voices, subjects or durations',async()=>{
+  const {groupTakes}=await feature();
+  const same={...settings,seconds:45 as const};
+  const group=groupTakes([
+    {id:'v2',brief:{...same,polish:true}},
+    {id:'other',brief:{...same,prompt:'另一个问题'}},
+    {id:'v1',brief:same},
+    {id:'long',brief:{...same,seconds:75 as const}},
+    {id:'voice',brief:{...same,voiceId:'v2'}}
+  ]);
+  assert.deepEqual(group.map(g=>g.map(x=>x.id)),[['v2','v1'],['other'],['long'],['voice']]);
+});
+
+test('local speech review detects a repeated word, listens to one alternative and keeps the clearer take',async()=>{
+  const {review,difference}=await import('../src/server/pixel/listen.ts');
+  const expected='请读出正确的图书编号。';
+  const repeat='请读出正正确的图书编号。';
+  assert.ok(difference(expected,repeat).retry);
+  assert.ok(difference(expected,'正确的图书编号').retry);
+  assert.ok(!difference(expected,'请读出正确的图书编好').retry);
+  let recorded=0;
+  const first=Buffer.from('A'),second=Buffer.from('B');
+  const result=await review(expected,first,async b=>b===first?repeat:expected,async()=>{recorded++;return second});
+  assert.equal(result.audio,second);assert.equal(recorded,1);assert.equal(result.needsReview,false);
+  const worse=await review(expected,first,async b=>b===first?repeat:'无关内容',async()=>second);
+  assert.equal(worse.audio,first);assert.equal(worse.needsReview,true);
+  const offline=await review(expected,first,async()=>{throw Error('offline')},async()=>{recorded++;return second});
+  assert.equal(offline.checked,false);assert.equal(offline.audio,first);assert.equal(recorded,1);
+});
+
+test('missing headings, duplicate shots and early endings are repaired without changing the narration',async()=>{
+  const {replayReply}=await provider();
+  const brief={...settings,seconds:45 as const};
+  const broken={...raw,shots:raw.shots.map(({title,...s},i)=>({...s,
+    scene:['chat','chat','compare','compare','search','search','wrap','discover'][i]}))};
+  const response={brief,model:'model',value:broken,usage:{promptTokens:10,completionTokens:42}};
+  const {board}=replayReply(brief,'model',response);
+  assert.deepEqual(board.shots.flatMap(s=>s.lines),broken.shots.flatMap(s=>s.lines));
+  assert.ok(board.shots.every(s=>s.title.length>0));
+  assert.equal(board.shots[0].scene,'hook');
+  assert.equal(board.shots.at(-1)?.scene,'wrap');
+  assert.ok(board.shots.slice(1,-1).every((s,i)=>s.scene!==board.shots[i].scene&&s.scene!=='wrap'));
+  assert.equal(response.value.shots[0].scene,'chat');
+  const unsafe=structuredClone(response);
+  unsafe.value.shots[1].scene='../../x';
+  assert.throws(()=>replayReply(brief,'model',unsafe));
+});
+
+test('turning off extra editing on resume also revokes an earlier opt-in',async()=>{
+  const db=new ProjectStore(':memory:');
+  const store=new (await queue()).PixelStore(db);
+  try{
+    store.voices.create({id:'voice-1',name:'旁白',referenceText:'用于验证恢复开关',path:'voices/example.wav',hash:'c'.repeat(64),durationSeconds:6});
+    const movie=store.enqueue({...settings,polish:true},'mock');
+    assert.equal(store.claim()?.brief.polish,true);
+    store.fail(movie.id,'too long');
+    store.resume(movie.id,false);
+    assert.equal(!!store.claim()?.brief.polish,false);
+    store.fail(movie.id,'too long');
+    store.resume(movie.id,true);
+    assert.equal(store.claim()?.brief.polish,true);
+  }finally{db.close()}
+});
+
+test('all four duration options have an exact last frame and no subtitles beyond the cut',async()=>{
+  const {durations,readBoard,FPS,shotCount}=await feature();
+  const {layout}=await timing();
+  for(const seconds of durations){
+    const count=shotCount(seconds);
+    const expanded=Array.from({length:count},(_,i)=>i===0?shots[0]:i===count-1?shots.at(-1)!:shots[1+(i-1)%6]);
+    const board=readBoard({...raw,shots:expanded},seconds);
+    const film=layout(board,Array(2*count).fill(.82*seconds/(count*2)),seconds);
+    const last=film.shots.at(-1)!;
+    assert.equal(last.from+last.frames,seconds*FPS);
+    assert.ok(film.captions.at(-1)!.endMs<=seconds*1000);
+  }
+});
+
+test('a local remaster pins a completed take, excludes model editing and deduplicates repeat clicks',async()=>{
+  const db=new ProjectStore(':memory:');
+  const store=new (await queue()).PixelStore(db);
+  try{
+    store.voices.create({id:'voice-1',name:'旁白',referenceText:'复用测试参考音频',path:'voices/example.wav',hash:'b'.repeat(64),durationSeconds:6});
+    const movie=store.enqueue({...settings,polish:true},'mock');
+    assert.throws(()=>store.remaster(movie.id));
+    store.claim();store.finish(movie.id);
+    const next=store.remaster(movie.id);
+    assert.notEqual(next.id,movie.id);
+    assert.equal(next.sourceId,movie.id);assert.ok(!next.brief.polish);
+    assert.equal(next.id,store.remaster(movie.id).id);
+    store.claim();store.fail(next.id,'interrupted');
+    assert.ok(!store.resume(next.id,true).brief.polish);
+    assert.equal(store.detail(movie.id).status,'succeeded');
+  }finally{db.close()}
+});
+test('review catches a missing ordinal or an inserted syllable even with a second homophone',async()=>{
+  const {difference}=await import('../src/server/pixel/listen.ts');
+  assert.equal(difference('我在第三站换车。','我在三站换车').retry,true);
+  assert.equal(difference('回到那个已经说过的故事。','回到那那个已经说过的故事。').retry,true);
+  assert.equal(difference('回到开头那个问题。','回到开头呢个的问题。').retry,true);
+});
