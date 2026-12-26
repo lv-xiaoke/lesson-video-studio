@@ -3,15 +3,16 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {readBoard,sameSource,type Board,type Receipt,type Phase} from '../../shared/pixel.ts';
 import {ZIPVOICE_MODEL} from '../../shared/narration.ts';
+import {cast,locations} from '../../shared/noodle.ts';
 import {synthesizeZipVoice,zipvoiceHealth} from '../providers/tts/zipvoice.ts';
 import {asrConfig} from '../voices/transcribe.ts';
 import {readingPause,recognizeTake,review} from './listen.ts';
-import {adjustSpeech,wavInfo} from '../voices/audio.ts';
+import {adjustSpeech,pcmWav,wavInfo} from '../voices/audio.ts';
 import {addUsage,applyEdit,condense,editingReason} from './edit.ts';
 import {directFilm,replayReply} from './direct.ts';
 import {saveJson,movieDir,inspect} from './files.ts';
 import {asSrt,layout} from './timing.ts';
-import {mix,chooseSpeed,spokenText,speechLevel} from './sound.ts';
+import {mix,castVoice,lipSync,chooseSpeed,spokenText,speechLevel} from './sound.ts';
 import type {PixelStore,Work} from './store.ts';
 
 export const voiceKey=(hash:string,text:string)=>createHash('sha256')
@@ -46,7 +47,7 @@ async function dub(job:Work,store:PixelStore,dir:string,line:string,index:number
     }
   }
   const {audio}=await synthesizeZipVoice({
-    id:job.id+'-'+index,projectId:job.id,sceneId:'shot-'+Math.floor(index/2),version:1,signature:key,
+    id:job.id+'-'+index,projectId:job.id,sceneId:'shot-'+(job.brief.story?index:Math.floor(index/2)),version:1,signature:key,
     model:ZIPVOICE_MODEL,text,voice:{voiceId:job.brief.voiceId!,speed:1},referenceHash:job.voiceHash,
     pricePer10k:0,status:'running',error:null,createdAt:job.createdAt,
   },store.voices);
@@ -86,12 +87,12 @@ export async function produce(job:Work,store:PixelStore){
   }
   const source=cachedBoard(JSON.parse(readFileSync(plan,'utf8')),job);
   let {board,usage}=source;
-  const reason=editingReason(board,brief.seconds);
+  const reason=brief.story?null:editingReason(board,brief.seconds);
   const editPath=join(dir,'editor-reply.json');
   const corrected=join(dir,'edited.json');
-  if(!job.sourceId&&existsSync(corrected)){
+  if(!brief.story&&!job.sourceId&&existsSync(corrected)){
     ({board,usage}=cachedBoard(JSON.parse(readFileSync(corrected,'utf8')),job));
-  }else if(!job.sourceId&&(reason||existsSync(editPath))){
+  }else if(!brief.story&&!job.sourceId&&(reason||existsSync(editPath))){
     if(!brief.polish&&!existsSync(editPath))throw new Error(reason+'，可启用精简后继续');
     update('plan',.09,existsSync(editPath)?'正在检查已保存的精简稿':'正在精简解说，保留分镜并核对字数');
     const result=existsSync(editPath)?applyEdit(board,brief,model,JSON.parse(readFileSync(editPath,'utf8'))):
@@ -105,7 +106,9 @@ export async function produce(job:Work,store:PixelStore){
   store.record(id,board.title,usage);
   const lines=board.shots.flatMap(s=>s.lines);
   writeFileSync(join(dir,'script.txt'),[board.title,board.summary,'',
-    ...board.shots.flatMap((s,i)=>[(i+1)+'. '+s.title,...s.lines,''])].join('\r\n'),'utf8');
+    ...board.shots.flatMap((s,i)=>s.stage?
+      [(i+1)+'. '+s.title+' · '+locations[s.stage.set],cast[s.stage.speaker]+'　'+s.lines[0],'']:
+      [(i+1)+'. '+s.title,...s.lines,''])].join('\r\n'),'utf8');
   const raws:Buffer[]=[];
   const localASR=await asrConfig();
   const listening={checked:0,retakes:0,replaced:0,reviewLines:[] as number[]};
@@ -124,10 +127,13 @@ export async function produce(job:Work,store:PixelStore){
     raws.push(choice.audio);
   }
   update('cut',.45,'按实录时长对齐口播、字幕和动作');
-  const speed=chooseSpeed(raws.reduce((sum,wav)=>sum+wavInfo(wav).durationSeconds,0),brief.seconds);
+  const voices=brief.story?raws.map((wav,i)=>pcmWav(castVoice(wavInfo(wav).pcm,board.shots[i].stage!.speaker))):raws;
+  const total=voices.reduce((sum,wav)=>sum+wavInfo(wav).durationSeconds,0);
+  const speed=brief.story?Math.max(1,Math.min(1.24,Math.ceil(total/13.95*1000)/1000)):chooseSpeed(total,brief.seconds);
   const pcm:Buffer[]=[];
-  for(const wav of raws)pcm.push(wavInfo(await adjustSpeech(wav,speed)).pcm);
+  for(const wav of voices)pcm.push(wavInfo(await adjustSpeech(wav,speed)).pcm);
   const film=layout(board,pcm.map(buf=>buf.length/48000),brief.seconds);
+  if(brief.story)film.shots.forEach((s,i)=>{s.lip=lipSync(pcm[i])});
   saveJson(join(dir,'timeline.json'),film);
   writeFileSync(join(dir,'captions.srt'),asSrt(film.captions),'utf8');
   update('cut',.48,'混合对白、配乐和动作音效');

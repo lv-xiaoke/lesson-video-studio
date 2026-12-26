@@ -1,6 +1,8 @@
 import {actions,cameras,moods,places,props,readBoard,sameSource,sceneNames,shotCount,type Brief,type Engine,type Receipt} from '../../shared/pixel.ts';
 import {aiConfig,requestJson} from '../providers/llm/deepseek.ts';
 import {runDirector} from './deerflow.ts';
+import {directNoodles} from '../../shared/noodle.ts';
+import {restaurantGuide} from './restaurant.ts';
 import {spokenText} from './sound.ts';
 
 type Director=(prompt:string,model:string)=>Promise<{value:unknown;usage:Receipt|null}>;
@@ -9,6 +11,7 @@ const providers:Record<Engine,Director>={
   deepseek:(prompt,model)=>requestJson(model,[{role:'system',content:'你是知帧动画导演，只输出符合分镜协议的 JSON 对象。'},{role:'user',content:prompt}])
 };
 function guide({seconds,prompt}:Brief){
+  if(seconds===20)return restaurantGuide(prompt);
   const n=shotCount(seconds),chars=Math.round(seconds*3.65);
   const vocab={scene:sceneNames,camera:cameras,place:places,mood:moods,prop:props,action:actions};
   return [
@@ -82,6 +85,7 @@ export function replayReply(brief:Brief,model:string,input:unknown){
   const r=input as DirectorReply;
   if(!r||r.model!==model||!sameSource(r.brief,brief))
     throw new Error('保存的导演回复与本次任务不一致');
+  if(brief.story==='noodle')return {board:directNoodles(r.value,brief.prompt),usage:r.usage,engine:brief.engine,model};
   const board=readBoard(stageCandidate(r.value),brief.seconds);
   checkSubject(brief,board.shots.flatMap(s=>s.lines));
   return {board,usage:r.usage,engine:brief.engine,model};

@@ -2,6 +2,8 @@
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {clock,FPS,sceneNames,type Detail,type Phase,type Film} from '@/shared/pixel';
+import {locations,cast,storyFrame} from '@/shared/noodle';
+import {StageView} from '@/video/pixel/noodle/StageView';
 import {StoryFrame} from '@/video/pixel/scenes';
 import {StudioArt} from './StudioArt';
 import ui from './pixel.module.css';
@@ -16,7 +18,8 @@ const downloads=[
 ];
 function Still({film,index}:{film:Film;index:number}){
   const shot=film.shots[index];
-  const f=Math.min(shot.reveal+10,shot.frames-5);
+  const f=storyFrame(shot);
+  if(shot.stage)return <StageView shot={shot} f={f} src={'/pixel/noodle/'+shot.stage.set+'.png'}/>;
   return <StoryFrame frame={{shot,f,g:f+shot.from}} index={index} film={film}/>;
 }
 
@@ -105,7 +108,7 @@ export function Screening({id}:{id:string}){
       window.location.assign('/pixel/'+data.id);
     }catch(e){setWorking(false);setProblem(e instanceof Error?e.message:'重制失败')}
   }
-  const allowPolish=!movie?.sourceId&&movie?.board&&!movie.hasEdit&&(movie.phase==='cut'||!movie.brief.polish);
+  const allowPolish=!movie?.brief.story&&!movie?.sourceId&&movie?.board&&!movie.hasEdit&&(movie.phase==='cut'||!movie.brief.polish);
   async function resume(){
     setWorking(true);setProblem('');
     try{
@@ -226,14 +229,14 @@ export function Screening({id}:{id:string}){
                 <button onClick={()=>seek(at+1)} disabled={at+1===(shots?.length||0)} aria-label="下一镜">›</button>
               </div>
               <strong>{String(at+1).padStart(2,'0')}　{selected.title}</strong>
-              <span>{sceneNames[selected.scene]}</span>
+              <span>{selected.stage?locations[selected.stage.set]:sceneNames[selected.scene]}</span>
             </div>}
             {ready&&<div className={ui.assets}>
-              {downloads.map(([asset,label])=><a href={base+'/'+asset+'?download=1'} download key={asset}>{label}</a>)}
+              {downloads.map(([asset,label])=><a href={base+'/'+asset+'?download=1'} download key={asset}>{movie.brief.story&&asset==='script.txt'?'对白稿 TXT':label}</a>)}
             </div>}
           </section>
           <aside className={ui.shots}>
-            <div className={ui.listTitle}><h2>分镜与口播</h2><span>{shots?shots.length+' 镜':'构思中'}</span></div>
+            <div className={ui.listTitle}><h2>{movie.brief.story?'分镜与对白':'分镜与口播'}</h2><span>{shots?shots.length+' 镜':'构思中'}</span></div>
             <div ref={list} className={ui.rows}>
               {!shots&&<p>{failed?'本次未生成分镜。':'导演正在把你的想法拆成镜头，完成后会显示每一镜的画面安排和旁白。'}</p>}
               {shots?.map((s,i)=>{
@@ -244,8 +247,8 @@ export function Screening({id}:{id:string}){
                     backgroundPosition:(i%3)*50+'% '+Math.floor(i/3)*100/(rowCount-1)+'%'}}/>:
                     <span className={ui.ordinal}>{String(i+1).padStart(2,'0')}</span>}
                   <span className={ui.copy}>
-                    <span><strong>{s.title}</strong><time>{t?clock(t.from/FPS):sceneNames[s.scene]}</time></span>
-                    <span>{s.lines.join('')}</span>
+                    <span><strong>{s.title}</strong><time>{t?clock(t.from/FPS):s.stage?locations[s.stage.set]:sceneNames[s.scene]}</time></span>
+                    <span>{s.stage&&cast[s.stage.speaker]+' · '}{s.lines.join('')}</span>
                   </span>
                 </button>
               })}
@@ -264,7 +267,7 @@ export function Screening({id}:{id:string}){
           <div><b>创作要求</b><span>{movie.brief.prompt}</span></div>
           <div><b>分镜导演</b><span>{movie.sourceId?'沿用原分镜 · 本地重制':(movie.brief.engine==='deerflow'?'DeerFlow · ':'')+movie.model}
             {!movie.sourceId&&movie.usage&&' · '+(movie.usage.promptTokens+movie.usage.completionTokens).toLocaleString('zh-CN')+' tokens'}</span></div>
-          <div><b>本地旁白</b><span>ZipVoice · {movie.voiceName}{report?' · '+report.voiceCount+' 句':''}</span></div>
+          <div><b>{movie.brief.story?'本地配音':'本地旁白'}</b><span>ZipVoice · {movie.voiceName}{report?' · '+report.voiceCount+' 句':''}</span></div>
           {report&&<div><b>导出检查</b><span>{report.frames} 帧 · {report.blackFrames} 黑帧 · 48 kHz 立体声 · {(report.bytes/1048576).toFixed(1)} MB</span></div>}
         </section>
       </>}

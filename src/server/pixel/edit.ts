@@ -30,7 +30,7 @@ export function resolveSubject(prompt:string,shortened:Board,source:Board):Board
     if(![shot.left,shot.right,shot.title].some(tag=>tag.includes(noun)))continue;
     for(const j of [0,1]){
       const line=shot.lines[j];
-      if(!source.shots[i]?.lines[j].includes(name))continue;
+      if(!line||!source.shots[i]?.lines[j]?.includes(name))continue;
       const match=/^(关键是|这时|因为|所以|于是|原来|可|而)?它(?=需要|会|能|可以|必须|要|在|把|让|将|通过|负责|先)/.exec(line);
       if(!match)continue;
       const fixed=structuredClone(shortened);

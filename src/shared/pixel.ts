@@ -1,7 +1,7 @@
-// This file is the only vocabulary shared by the director, worker, player and film.
+import {readNoodles,type Stage} from './noodle.ts';
 export const FPS = 30;
 export const durations = [45, 60, 75, 90] as const;
-export type Seconds = (typeof durations)[number];
+export type Seconds = (typeof durations)[number] | 20;
 export type Engine = 'deerflow' | 'deepseek';
 export const sceneNames = {
   hook:'问题登场', chat:'角色对话', inspect:'特写观察', store:'归档入库',
@@ -19,13 +19,13 @@ export const actions = {walk:'走近',write:'书写',inspect:'观察',press:'按
 export const moods = {curious:'好奇',happy:'开心',focus:'专注',surprise:'惊讶'} as const;
 export const cameras = {wide:'全景',push:'推进',close:'近景',follow:'跟随'} as const;
 export type Shot = {
-  scene:keyof typeof sceneNames; camera:keyof typeof cameras; place:keyof typeof places;
+  scene:keyof typeof sceneNames; camera:keyof typeof cameras; place:keyof typeof places|Stage['set'];
   action:keyof typeof actions; mood:keyof typeof moods; prop:keyof typeof props;
-  title:string; left:string; right:string; lines:[string,string];
+  title:string; left:string; right:string; lines:[string,string]|[string]; stage?:Stage;
 };
-export type Brief = {prompt:string;seconds:Seconds;engine:Engine;voiceId?:string;polish?:boolean};
+export type Brief = {prompt:string;seconds:Seconds;engine:Engine;voiceId?:string;polish?:boolean;story?:'noodle'};
 export type Board = {title:string;summary:string;shots:Shot[]};
-export type Beat = Shot & {from:number;frames:number;first:number;second:number;hit:number;reveal:number};
+export type Beat = Shot & {from:number;frames:number;first:number;second:number;hit:number;reveal:number;lip?:number[]};
 export type Subtitle = {text:string;startMs:number;endMs:number;timestampMs:null;confidence:null};
 export type Film = {title:string;summary:string;frames:number;shots:Beat[];captions:Subtitle[]};
 export type Phase = 'queued'|'plan'|'voice'|'cut'|'render'|'check'|'ready';
@@ -40,7 +40,7 @@ export type Report = {frames:number;seconds:number;width:number;height:number;sa
   listening?:{checked:number;retakes:number;replaced:number;reviewLines:number[]}};
 export type Detail = Movie & {versions?:{id:string;status:Status}[];board?:Board;film?:Film;report?:Report;hasReply?:boolean;hasEdit?:boolean};
 export type HomeInfo = {movies:(Movie&{resumeLocal?:boolean})[];voices:{id:string;name:string}[];model:string;configured:boolean};
-export const shotCount=(seconds:Seconds)=>({45:8,60:10,75:12,90:14})[seconds];
+export const shotCount=(seconds:Seconds)=>({20:6,45:8,60:10,75:12,90:14})[seconds];
 export const clock=(seconds:number)=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':');
 
 export const textWidth=(s:string)=>Array.from(s).reduce((n,c)=>n+(/[A-Z]/.test(c)?.73:/[ -~]/.test(c)?.55:1),0);
@@ -64,15 +64,16 @@ function choice<T extends object>(v:unknown,options:T,label:string){
   return v as keyof T;
 }
 export function readBrief(input:unknown):Brief {
-  const b=record(input,['prompt','seconds','engine','voiceId','polish']);
+  const b=record(input,['prompt','seconds','engine','voiceId','polish','story']);
   const prompt=words(b.prompt,500,'视频要求');
   const seconds=b.seconds===undefined?75:b.seconds;
-  if(!durations.includes(seconds as Seconds))throw new Error('请选择支持的视频时长');
+  if(b.story!==undefined&&b.story!=='noodle')throw new Error('未知剧情类型');
+  if(b.story==='noodle'?(seconds!==20||b.polish===true):!durations.some(d=>d===seconds))throw new Error('请选择支持的视频时长');
   const engine=b.engine===undefined?'deerflow':b.engine;
   if(engine!=='deerflow'&&engine!=='deepseek')throw new Error('未知导演引擎');
   if(b.voiceId!==undefined&&(typeof b.voiceId!=='string'||!/^[\w-]{1,96}$/.test(b.voiceId)))throw new Error('请选择音色库中的音色');
   if(b.polish!==undefined&&typeof b.polish!=='boolean')throw new Error('自动精简设置无效');
-  return {prompt,seconds:seconds as Seconds,engine,...(b.voiceId?{voiceId:b.voiceId}:{}),...(b.polish?{polish:true}:{})};
+  return {prompt,seconds:seconds as Seconds,engine,...(b.story==='noodle'?{story:'noodle' as const}:{}),...(b.voiceId?{voiceId:b.voiceId}:{}),...(b.polish?{polish:true}:{})};
 }
 export function sameSource(a:unknown,b:unknown){
   return JSON.stringify({...readBrief(a),polish:undefined})===JSON.stringify({...readBrief(b),polish:undefined});
@@ -89,6 +90,7 @@ export function groupTakes<T extends {brief:Brief}>(movies:T[]):T[][]{
 }
 
 export function readBoard(input:unknown,seconds:Seconds):Board {
+  if(seconds===20)return readNoodles(input);
   const b=record(input,['title','summary','shots']);
   const target=shotCount(seconds);
   if(!Array.isArray(b.shots)||b.shots.length<target-1||b.shots.length>target+1)

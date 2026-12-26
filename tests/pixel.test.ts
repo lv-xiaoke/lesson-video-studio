@@ -228,7 +228,7 @@ test('the pacing editor is opt-in, requests a single compact script and preserve
   const tooLong={...source,shots:source.shots.map(s=>({...s,lines:s.lines.map(l=>l+l) as [string,string]}))};
   assert.equal(editingReason(source,45),null);
   assert.match(editingReason(tooLong,45)!,/长/);
-  assert.match(editingReason({...source,shots:source.shots.map(s=>({...s,lines:['还有一起真实事故。',s.lines[1]]}))},45)!,/来源/);
+  assert.match(editingReason({...source,shots:source.shots.map(s=>({...s,lines:['还有一起真实事故。',s.lines[1]!]}))},45)!,/来源/);
   let calls=0,receipt:unknown;
   const value={summary:source.summary,cuts:source.shots.map(s=>[s.title,s.left,s.right,...s.lines])};
   const handler=async(p:string)=>{assert.doesNotMatch(p,/voice-1|private.wav/);calls++;return {value,usage:{promptTokens:8,completionTokens:24}}};
@@ -358,4 +358,137 @@ test('review catches a missing ordinal or an inserted syllable even with a secon
   assert.equal(difference('我在第三站换车。','我在三站换车').retry,true);
   assert.equal(difference('回到那个已经说过的故事。','回到那那个已经说过的故事。').retry,true);
   assert.equal(difference('回到开头那个问题。','回到开头呢个的问题。').retry,true);
+});
+
+// The story cut uses a single, timed speech event per shot.
+const diner={...settings,seconds:20 as const,story:'noodle' as const,prompt:'为什么 AI Agent 需要记忆，小狗点面不要香菜'};
+const tableRead={
+  garnish:'香菜',soup:'牛肉面',
+  shots:[
+    {beat:'order',line:'来碗牛肉面，别放香菜！',camera:'wide',move:'point'},
+    {beat:'save',line:'不加香菜，记住啦！',camera:'push',move:'write'},
+    {beat:'return',line:'老板，老样子！',camera:'follow',move:'wave'},
+    {beat:'stop',line:'等等，这碗不放香菜！',camera:'close',move:'brake'},
+    {beat:'serve',line:'嘿，你还记得呀！',camera:'wide',move:'carry'},
+    {beat:'taste',line:'记忆，让智能体听懂了老样子。',camera:'push',move:'slurp'},
+  ]
+};
+
+test('20s restaurant stories lock the cast, allow selected gestures, and never use generic room filler',async()=>{
+  const {readBrief,readBoard,sameSource}=await feature();
+  assert.deepEqual(readBrief(diner),diner);
+  assert.throws(()=>readBrief({...diner,seconds:75}));
+  assert.throws(()=>readBrief({...diner,story:'file://x'}));
+  assert.throws(()=>readBrief({...diner,polish:true}));
+  assert.equal(sameSource(diner,{...diner,prompt:'不要葱花'}),false);
+  const {directFilm,replayReply}=await provider();
+  let calls=0,reply:unknown;
+  const engine=async(text:string)=>{
+    calls++;
+    assert.ok(text.includes('香菜')&&text.includes('stop')&&!text.includes('voice-1'));
+    return {value:tableRead,usage:{promptTokens:10,completionTokens:12}};
+  };
+  const r=await directFilm(diner,'director',{deerflow:engine,deepseek:async()=>{throw Error()}},saved=>{reply=saved});
+  const {board}=r;
+  assert.deepEqual(board.shots.map(s=>s.stage?.beat),['order','save','return','stop','serve','taste']);
+  assert.deepEqual(board.shots.map(s=>s.stage?.set),['rain','rain','sun','kitchen','sun','sun']);
+  assert.equal(board.shots[3].stage?.move,'brake');
+  assert.equal(board.shots[4].lines.length,1);
+  assert.deepEqual(readBoard(JSON.parse(JSON.stringify(board)),20),board);
+  assert.deepEqual(replayReply(diner,'director',reply),r);
+  assert.equal(calls,1);
+  const altered=structuredClone(board);
+  altered.shots[3].stage!.set='rain';
+  assert.throws(()=>readBoard(altered,20));
+  for(const value of [{...tableRead,garnish:'葱花'},
+      {...tableRead,shots:tableRead.shots.slice(0,4)},
+      {...tableRead,shots:tableRead.shots.map((s,i)=>i===1?{...s,move:'../../private'}:s)},
+      {...tableRead,shots:tableRead.shots.map((s,i)=>i===3?{...s,line:'给他加香菜！'}:s)}]){
+    assert.throws(()=>replayReply(diner,'director',{brief:diner,model:'director',value}));
+  }
+});
+
+test('story recuts fit real line lengths and preserve timing for the mid-air interception',async()=>{
+  const {replayReply}=await provider();
+  const {board}=replayReply(diner,'director',{brief:diner,model:'director',value:tableRead});
+  const {layout}=await timing();
+  const lengths=[2.03,1.62,1.32,2.1,1.91,2.9];
+  const film=layout(board,lengths,20);
+  assert.equal(film.frames,600);
+  assert.equal(film.captions.length,6);
+  assert.equal(film.shots.reduce((n,s)=>n+s.frames,0),600);
+  film.shots.forEach((s,i)=>{
+    const cue=film.captions[i];
+    assert.equal(Math.round(cue.startMs*.03),s.from+s.first);
+    assert.ok(s.first+Math.ceil(lengths[i]*30)<s.frames&&s.hit<s.reveal&&s.reveal<s.frames);
+    assert.equal(s.from,i===0?0:film.shots[i-1].from+film.shots[i-1].frames);
+  });
+  assert.ok(film.shots[3].first>=15);
+  assert.throws(()=>layout(board,[5,5,5,5,5,5],20));
+  assert.throws(()=>layout(board,lengths.slice(1),20));
+  const {mix}=await import('../src/server/pixel/sound.ts');
+  const lines=lengths.map(d=>{
+    const pcm=Buffer.alloc(Math.floor(24000*d)*2);
+    for(let i=0;i<pcm.length;i+=2)pcm.writeInt16LE(Math.floor(4100*Math.sin(i*.06)),i);
+    return pcm;
+  });
+  const output=mix(film,lines);
+  assert.equal(output.length,20*24000*4);
+  assert.deepEqual(output,mix(film,lines));
+});
+
+test('interception: garnish changes hands at contact, never enters the bowl, and the bowl stays put after service',async()=>{
+  const {handOff,service,grip}=await import('../src/video/pixel/noodle/motion.ts');
+  for(const move of ['brake','dash'] as const){
+    const before=handOff(.39999,move),after=handOff(.40001,move);
+    assert.ok(Math.hypot(before.leaf.x-after.leaf.x,before.leaf.y-after.leaf.y)<.1);
+    assert.deepEqual(handOff(.40,move).leaf,handOff(.40,move).palm);
+    for(let f=0;f<=120;f++){
+      const c=handOff(f/120,move);
+      assert.ok(c.leaf.y<=132);
+      if(f/120>=.4)assert.deepEqual(c.palm,c.leaf);
+      if(f/120<.28)assert.deepEqual(c.pinch,c.leaf);
+    }
+  }
+  for(const move of ['carry','slide'] as const){
+    const dinner=service(.8,move);
+    assert.deepEqual(dinner.bowl,service(1,move).bowl);
+    assert.ok(dinner.bowl.x<190&&dinner.bowl.y===196);
+    assert.ok(service(.03,move).bowl.x>service(.33,move).bowl.x);
+  }
+  for(const u of [0,.1,.23,.33,.47,.67,.82,1]){
+    const p=grip(u,'slurp');
+    assert.ok(p.tips.x<=p.paw.x&&Math.abs(p.paw.x-p.tips.x)<80);
+  }
+});
+
+test('theatre keeps substitutions, visible contact frames and local voices coherent',async()=>{
+  const {directNoodles,readNoodles,storyFrame}=await import('../src/shared/noodle.ts');
+  const {layout}=await timing();
+  const {castVoice,lipSync}=await import('../src/server/pixel/sound.ts');
+  const moves=['shake','stamp','tap','dash','slide','bite'];
+  const egg={garnish:'葱花',soup:'鸡蛋面',shots:tableRead.shots.map((s,i)=>({...s,move:moves[i],
+    line:s.line.replaceAll('香菜','葱花').replaceAll('牛肉面','鸡蛋面')}))};
+  const board=readNoodles(directNoodles(egg,'鸡蛋面，别放葱花'));
+  const film=layout(board,[2.03,1.62,1.32,2.1,1.91,2.9],20);
+  film.shots.forEach((s,i)=>{
+    assert.equal(s.stage!.move,moves[i]);
+    assert.equal(s.stage!.garnish,'葱花');
+    assert.equal(s.stage!.soup,'鸡蛋面');
+    assert.equal(s.place,s.stage!.set);
+    const sample=storyFrame(s);
+    assert.ok(sample>=0&&sample<s.frames&&Number.isInteger(sample));
+    if(i===3)assert.ok(sample>=.4*(s.frames-1)&&sample<.52*(s.frames-1));
+    assert.equal(storyFrame({...s,stage:undefined}),Math.min(s.reveal+10,s.frames-5));
+  });
+  assert.throws(()=>directNoodles({...egg,shots:egg.shots.map((s,i)=>i===3?{...s,line:'给他少放点葱花'}:s)}));
+  const pcm=Buffer.alloc(48000);
+  for(let i=0;i<pcm.length;i+=2)pcm.writeInt16LE(Math.floor(10500*Math.sin(i*.026)),i);
+  const bot=castVoice(pcm,'bot'),dog=castVoice(pcm,'dog');
+  assert.equal(castVoice(pcm,'narrator'),pcm);
+  assert.ok(dog.length<pcm.length&&bot.length>pcm.length);
+  assert.deepEqual(bot,castVoice(pcm,'bot'));
+  const lips=lipSync(bot);
+  assert.ok(lips.some(x=>x>0)&&lips.every(x=>x>=0&&x<=4));
+  assert.deepEqual(lipSync(Buffer.alloc(3200)),[0,0]);
 });

@@ -7,6 +7,7 @@ import {promisify} from 'node:util';
 import {existsSync,statSync,unlinkSync} from 'node:fs';
 import type {Film} from '../../shared/pixel.ts';
 import {verify} from './verify.ts';
+import {storyFrame} from '../../shared/noodle.ts';
 
 const call=promisify(execFile);
 let bundled:Promise<string>|undefined;
@@ -56,7 +57,7 @@ export async function finalize(dir:string,film:Film,speed:number) {
   const luma=await runFfmpeg(['-i',output,'-map','0:v:0','-vf','scale=16:9:flags=area,format=gray','-f','rawvideo','pipe:1',
     '-map','0:a:0','-f','null','-']);
   const report=verify(JSON.parse(stdout).streams,luma,film,statSync(output).size,speed);
-  const picks=film.shots.map(s=>'eq(n\\,'+(s.from+Math.min(s.frames-5,s.reveal+10))+')').join('+');
+  const picks=film.shots.map(s=>'eq(n\\,'+(s.from+storyFrame(s))+')').join('+');
   await runFfmpeg(['-i',output,'-an','-vf','select='+picks+',scale=480:270:flags=lanczos,tile=3x'+Math.ceil(film.shots.length/3)+':color=0x142534',
     '-frames:v','1','-q:v','2',join(dir,'storyboard.jpg')]);
   // The final MP4 and individual takes survive. This file is a video-only intermediate.

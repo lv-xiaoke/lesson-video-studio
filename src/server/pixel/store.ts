@@ -98,7 +98,7 @@ export class PixelStore {
     const row=this.projects.db.prepare('SELECT spec FROM pixel_movies WHERE id=?').get(id);
     const spec=JSON.parse(String(row?.spec));
     if(spec.voiceHash!==voice.hash)throw new ConflictError('音色已变更，请重新制作');
-    if(polish&&!spec.sourceId)spec.brief.polish=true;
+    if(polish&&!spec.sourceId&&!spec.brief.story)spec.brief.polish=true;
     else delete spec.brief.polish;
     const next=JSON.stringify(spec);
     const result=this.projects.db.prepare("UPDATE pixel_movies SET spec=?,status='queued',phase='queued',progress=0,message='已加入队列，等待恢复',updated_at=? WHERE id=? AND status='failed' AND NOT EXISTS(SELECT 1 FROM pixel_movies WHERE status IN ('queued','running') AND spec=?) AND (SELECT count(*) FROM pixel_movies WHERE status IN ('queued','running'))<3")
