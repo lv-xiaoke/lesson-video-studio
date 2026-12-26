@@ -1,3 +1,4 @@
+import {readSpeech,type LocalProvider,type LocalSpeech} from './local-speech.ts';
 import {readNoodles,type Stage} from './noodle.ts';
 export const FPS = 30;
 export const durations = [45, 60, 75, 90] as const;
@@ -23,11 +24,11 @@ export type Shot = {
   action:keyof typeof actions; mood:keyof typeof moods; prop:keyof typeof props;
   title:string; left:string; right:string; lines:[string,string]|[string]; stage?:Stage;
 };
-export type Brief = {prompt:string;seconds:Seconds;engine:Engine;voiceId?:string;polish?:boolean;story?:'noodle'};
+export type Brief = {prompt:string;seconds:Seconds;engine:Engine;voiceId?:string;polish?:boolean;speech?:LocalSpeech;story?:'noodle'};
 export type Board = {title:string;summary:string;shots:Shot[]};
 export type Beat = Shot & {from:number;frames:number;first:number;second:number;hit:number;reveal:number;lip?:number[]};
 export type Subtitle = {text:string;startMs:number;endMs:number;timestampMs:null;confidence:null};
-export type Film = {title:string;summary:string;frames:number;shots:Beat[];captions:Subtitle[]};
+export type Film = {title:string;summary:string;frames:number;shots:Beat[];captions:Subtitle[];speechStarts?:number[]};
 export type Phase = 'queued'|'plan'|'voice'|'cut'|'render'|'check'|'ready';
 export type Status = 'queued'|'running'|'succeeded'|'failed';
 export type Receipt = {promptTokens:number;completionTokens:number};
@@ -37,16 +38,17 @@ export type Movie = {
 };
 export type Report = {frames:number;seconds:number;width:number;height:number;sampleRate:number;
   bytes:number;blackFrames:number;voiceCount:number;sceneCount:number;speed:number;
-  listening?:{checked:number;retakes:number;replaced:number;reviewLines:number[]}};
-export type Detail = Movie & {versions?:{id:string;status:Status}[];board?:Board;film?:Film;report?:Report;hasReply?:boolean;hasEdit?:boolean};
+  segments?:number;segmentStarts?:number[];listening?:{checked:number;retakes:number;replaced:number;reviewLines:number[]}};
+export type Detail = Movie & {versions?:{id:string;status:Status;provider:LocalProvider}[];board?:Board;film?:Film;report?:Report;hasReply?:boolean;hasEdit?:boolean};
 export type HomeInfo = {movies:(Movie&{resumeLocal?:boolean})[];voices:{id:string;name:string}[];model:string;configured:boolean};
 export const shotCount=(seconds:Seconds)=>({20:6,45:8,60:10,75:12,90:14})[seconds];
 export const clock=(seconds:number)=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':');
 
 export const textWidth=(s:string)=>Array.from(s).reduce((n,c)=>n+(/[A-Z]/.test(c)?.73:/[ -~]/.test(c)?.55:1),0);
-function captionWords(input:unknown,index:number){
-  const text=words(input,52,'第 '+index+' 镜口播');
-  if(textWidth(text)>32)throw new Error('第 '+index+' 镜旁白超出安全字幕宽度');
+function captionWords(input:unknown,index:number,whole:boolean){
+  const text=words(input,whole?88:52,'第 '+index+' 镜口播');
+  // A long draft may still be shortened by the pacing editor before synthesis.
+  if(textWidth(text)>(whole?76:32))throw new Error('第 '+index+' 镜旁白超出安全字幕宽度');
   return text;
 }
 function record(value:unknown, fields:string[]) {
@@ -64,7 +66,7 @@ function choice<T extends object>(v:unknown,options:T,label:string){
   return v as keyof T;
 }
 export function readBrief(input:unknown):Brief {
-  const b=record(input,['prompt','seconds','engine','voiceId','polish','story']);
+  const b=record(input,['prompt','seconds','engine','voiceId','polish','story','speech']);
   const prompt=words(b.prompt,500,'视频要求');
   const seconds=b.seconds===undefined?75:b.seconds;
   if(b.story!==undefined&&b.story!=='noodle')throw new Error('未知剧情类型');
@@ -73,15 +75,21 @@ export function readBrief(input:unknown):Brief {
   if(engine!=='deerflow'&&engine!=='deepseek')throw new Error('未知导演引擎');
   if(b.voiceId!==undefined&&(typeof b.voiceId!=='string'||!/^[\w-]{1,96}$/.test(b.voiceId)))throw new Error('请选择音色库中的音色');
   if(b.polish!==undefined&&typeof b.polish!=='boolean')throw new Error('自动精简设置无效');
-  return {prompt,seconds:seconds as Seconds,engine,...(b.story==='noodle'?{story:'noodle' as const}:{}),...(b.voiceId?{voiceId:b.voiceId}:{}),...(b.polish?{polish:true}:{})};
+  const speech=b.speech===undefined?undefined:readSpeech(b.speech);
+  if(speech&&(speech.speed<.85||speech.speed>1.15))throw new Error('固定时长短片支持 0.85～1.15 倍语速');
+  return {prompt,seconds:seconds as Seconds,engine,...(speech?{speech}:{}),...(b.story==='noodle'?{story:'noodle' as const}:{}),...(b.voiceId?{voiceId:b.voiceId}:{}),...(b.polish?{polish:true}:{})};
 }
 export function sameSource(a:unknown,b:unknown){
   return JSON.stringify({...readBrief(a),polish:undefined})===JSON.stringify({...readBrief(b),polish:undefined});
 }
+// A local redub can reuse the script, but never the original model's audio settings.
+export function sameScript(a:Brief,b:Brief){
+  return sameSource({...a,speech:undefined},{...b,speech:undefined});
+}
 export function groupTakes<T extends {brief:Brief}>(movies:T[]):T[][]{
   const byKey=new Map<string,T[]>();
   for(const movie of movies){
-    const key=JSON.stringify({...readBrief(movie.brief),polish:undefined});
+    const key=JSON.stringify({...readBrief(movie.brief),polish:undefined,speech:undefined});
     const group=byKey.get(key);
     if(group)group.push(movie);
     else byKey.set(key,[movie]);
@@ -97,8 +105,9 @@ export function readBoard(input:unknown,seconds:Seconds):Board {
     throw new Error('分镜数量不适合目标时长，已停在写稿阶段');
   const shots=b.shots.map((raw,i):Shot=>{
     const s=record(raw,['title','scene','place','camera','prop','action','mood','left','right','lines']);
-    if(!Array.isArray(s.lines)||s.lines.length!==2)throw new Error('第 '+(i+1)+' 镜需要两句口播');
-    const lines=s.lines.map(l=>captionWords(l,i+1)) as [string,string];
+    if(!Array.isArray(s.lines)||(s.lines.length!==1&&s.lines.length!==2))throw new Error('第 '+(i+1)+' 镜需要一段口播或两条连读字幕');
+    const whole=s.lines.length===1;
+    const lines=s.lines.map(l=>captionWords(l,i+1,whole)) as Shot['lines'];
     if(lines.some(line=>/[<>]/.test(line)||!/[a-zA-Z0-9\u3400-\u9fff]/.test(line)))throw new Error('口播格式无效');
     return {scene:choice(s.scene,sceneNames,'场景'),place:choice(s.place,places,'布景'),
       camera:choice(s.camera,cameras,'景别'),mood:choice(s.mood,moods,'表情'),

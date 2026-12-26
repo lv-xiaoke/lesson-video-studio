@@ -56,9 +56,9 @@ try {
   ] };
   project = (await api(`/api/projects/${project.id}`, 'PUT', { version: project.version, lesson })).data;
   const config = await api(`/api/tts/config?projectId=${project.id}`); assert.equal(config.data.configured, true); assert.equal(config.data.provider, 'zipvoice'); assert.ok(!JSON.stringify(config.data).includes(settings.token));
-  const preview = await api(`/api/voices/${voice2.data.id}/previews`, 'POST', { text: '这是一次音色试听。' }); assert.equal(preview.status, 202);
+  const preview = await api(`/api/voices/${voice2.data.id}/previews`, 'POST', { text: '这是一次音色试听。', speech: { provider: 'zipvoice' } }); assert.equal(preview.status, 202);
   assert.equal((await api(`/api/voices/${voice2.data.id}`, 'PATCH', { archived: true })).status, 200);
-  assert.equal((await api(`/api/voices/${voice2.data.id}/previews`, 'POST', { text: '新的试听。' })).status, 400);
+  assert.equal((await api(`/api/voices/${voice2.data.id}/previews`, 'POST', { text: '新的试听。', speech: { provider: 'zipvoice' } })).status, 400);
   assert.equal((await api(`/api/projects/${project.id}/narrations`, 'POST', { version: project.version, sceneIds: ['intro', 'summary'] })).status, 202);
   launch(['src/worker/index.ts'], 'worker');
   await waitFor(async () => { const r = await api(`/api/voices/${voice2.data.id}/previews/${preview.data.id}`); if (r.data.status === 'failed') throw new Error(r.data.error); return r.data.status === 'succeeded'; });

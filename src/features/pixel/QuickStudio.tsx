@@ -1,4 +1,6 @@
 'use client';
+import {LocalSpeechControls} from '../voices/LocalSpeechControls';
+import {defaultSpeech,legacySpeech,localModels,type LocalSpeech} from '@/shared/local-speech';
 import {useState,useEffect} from 'react';
 import Link from 'next/link';
 import {durations,clock,sameSource,groupTakes,type HomeInfo,type Engine,type Seconds,type Movie} from '@/shared/pixel';
@@ -23,6 +25,7 @@ export function QuickStudio(){
     setIdea(change);setError('');
   }
   const [seconds,setSeconds]=useState<Seconds>(75);
+  const [speech,setSpeech]=useState<LocalSpeech>(defaultSpeech);
   const [engine,setEngine]=useState<Engine>('deerflow');
   const [voice,setVoice]=useState('');
   const [reuse,setReuse]=useState(true);
@@ -46,7 +49,7 @@ export function QuickStudio(){
     void read();
     return ()=>{active=false;clearTimeout(timer)};
   },[]);
-  const input={prompt:prompt.trim(),seconds:story?20:seconds,engine,voiceId:voice||home?.voices[0]?.id,
+  const input={prompt:prompt.trim(),seconds:story?20:seconds,engine,speech,voiceId:voice||home?.voices[0]?.id,
     ...(story?{story:'noodle' as const,polish:false}:{polish})};
   const latest=prompt.trim()&&home?.movies.find(m=>m.model===home.model&&sameSource(m.brief,input));
   const candidate=latest&&latest.status==='failed'&&latest.resumeLocal?latest:undefined;
@@ -94,15 +97,16 @@ export function QuickStudio(){
             </svg> 音色与模型
           </button>
         </div>
-        {options&&<div className={ui.advanced}>
+        <div className={ui.advanced} hidden={!options}>
           <label>{story?'角色基础音色':'本地旁白'}<select value={voice||home?.voices[0]?.id||''} onChange={e=>setVoice(e.target.value)} disabled={busy}>
             {home?.voices.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
           </select></label>
           <label>分镜导演<select value={engine} onChange={e=>setEngine(e.target.value as Engine)} disabled={busy}>
             <option value="deerflow">DeerFlow + DeepSeek</option><option value="deepseek">直连 DeepSeek</option>
           </select></label>
+          <LocalSpeechControls value={speech} onChange={setSpeech} disabled={busy} voiceId={input.voiceId} key={input.voiceId}/>
           <p>{engine==='deerflow'?'使用本机 Docker 中的 DeerFlow。':''}{story?'仅将创作要求和分镜规则':'仅将创作要求、分镜规则及需要精简的模型草稿'}发给 {home?.model||'DeepSeek'}。音色和素材保存在本机。</p>
-        </div>}
+        </div>
         {story?<div className={ui.orderInfo}>复用面馆布景和本地音色。新分镜调用 1 次导演模型。</div>:
         <label className={ui.permission}><input type="checkbox" checked={polish} disabled={busy}
           onChange={e=>setPolish(e.target.checked)}/> 需要时自动精简讲稿 <small>最多 {polish?2:1} 次模型请求</small></label>}
@@ -113,7 +117,7 @@ export function QuickStudio(){
             <svg width="15" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 1l13 7L2 15Z"/></svg>
             {busy?'正在提交…':resume?'自动制作 · 复用初稿':'自动制作'}
           </button>
-          <small>{engine==='deerflow'?'DeerFlow 导演':'直连模式'} · DeepSeek 按用量计费</small>
+          <small>{localModels[speech.provider]} 本地配音 · DeepSeek 导演按量计费</small>
         </div>
         {home&&!home.configured&&<p role="alert" className="error">请在本机配置 DeepSeek 密钥后重启工作台。</p>}
         {home&&!available&&<p role="alert">请选择可用旁白，或先去 <Link href="/voices">音色库添加音色</Link>。</p>}
@@ -142,7 +146,7 @@ function Preview({movie:m,count}:{movie:Movie;count:number}){
     </div>
     <div className={ui.cardbody}>
       <strong>{m.title}</strong>
-      <div>{count>1&&<>{count} 个版本 · </>}{done?'成片已就绪':failed?'点击查看原因':'正在制作'} · {m.brief.seconds} 秒 · {new Date(m.createdAt).toLocaleDateString('zh-CN')}</div>
+      <div>{count>1&&<>{count} 个版本 · </>}{done?'成片已就绪':failed?'点击查看原因':'正在制作'} · {localModels[(m.brief.speech??legacySpeech).provider]} · {m.brief.seconds} 秒 · {new Date(m.createdAt).toLocaleDateString('zh-CN')}</div>
     </div>
   </Link>
 }

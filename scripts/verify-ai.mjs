@@ -102,6 +102,8 @@ try {
   assert.equal((await action(ready, 'undo', 2)).data.project.version, 3);
   const second = await finished((await enqueue(input)).id);
   project = (await action(second, 'apply')).data.project;
+  assert.equal(project.lesson.speechProvider, 'cosyvoice');
+  project.lesson.speechProvider = 'tencent';
   project.lesson.scenes[0].voice = { voiceId: '101001', speed: 1.2 };
   project = (await api('/api/projects/' + project.id, 'PUT', { lesson: project.lesson, version: project.version })).data;
   const audioPath = '/api/projects/' + project.id + '/narrations';

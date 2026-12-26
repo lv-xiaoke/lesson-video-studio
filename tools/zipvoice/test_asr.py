@@ -3,6 +3,7 @@ import io
 import unittest
 import wave
 from array import array
+from unittest.mock import MagicMock, patch
 import asr
 
 
@@ -26,6 +27,18 @@ class AsrTests(unittest.TestCase):
         self.assertEqual(asr.clean_text("<|zh|><|NEUTRAL|><|Speech|>你好，世界。"), "你好，世界。")
         with self.assertRaises(ValueError):
             asr.clean_text("<|nospeech|>")
+
+    def test_token_times_are_opt_in_and_do_not_change_an_import_transcript(self):
+        recognizer = MagicMock()
+        result = recognizer.create_stream.return_value.result
+        result.text = "<|zh|>你好。"
+        result.tokens = ["你", "好", "。"]
+        result.timestamps = [.12, .36, .54]
+        with patch.dict("sys.modules", {"numpy": MagicMock()}):
+            self.assertEqual(asr.transcribe(recognizer, [300, -300]), "你好。")
+            self.assertEqual(asr.transcribe(recognizer, [300, -300], timed=True), {
+                "text": "你好。", "marks": [("你", .12), ("好", .36), ("。", .54)]
+            })
 
     def test_reads_full_normalized_reference(self):
         samples = asr.decode_audio(wav([400, -400] * 36000))

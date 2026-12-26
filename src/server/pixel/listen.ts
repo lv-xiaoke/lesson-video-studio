@@ -1,5 +1,5 @@
 import {pcmWav,wavInfo} from '../voices/audio.ts';
-import {recognizeReference} from '../voices/transcribe.ts';
+import {recognizeReference,type SpeechMarks} from '../voices/transcribe.ts';
 
 function compact(s:string){
   return s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'').replace(/[他她]/g,'它');
@@ -32,10 +32,11 @@ export function readingPause(text:string){
     .sort((a,b)=>boundary(a)-boundary(b))[0];
   return cut?raw.slice(0,cut)+'，'+raw.slice(cut)+'。':raw+'。';
 }
-export async function recognizeTake(audio:Buffer){
+export async function recognizeTake(audio:Buffer,onMarks?:(marks:SpeechMarks)=>void){
   const {pcm}=wavInfo(audio);
   const pad=Buffer.alloc(Math.max(14400,144000-pcm.length));
-  return recognizeReference(pcmWav(Buffer.concat([Buffer.alloc(4800),pcm,pad])));
+  return recognizeReference(pcmWav(Buffer.concat([Buffer.alloc(4800),pcm,pad])),
+    onMarks ? marks=>onMarks(marks.map(([t,s])=>[t,Math.max(0,s-.1)])) : undefined);
 }
 export async function review(text:string,first:Buffer,recognize:(audio:Buffer)=>Promise<string>,
   record:()=>Promise<Buffer>){

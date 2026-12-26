@@ -6,10 +6,10 @@ const CLAUSE_END = /[，、；;,]/u;
 const CLOSING_MARK = /[”’」』》〉】）)\]"']/u;
 const LATIN_OR_DIGIT = /[a-z0-9]/i;
 
-function localTextBoundary(chars: string[], start: number, limit: number) {
+function localTextBoundary(chars: string[], start: number, limit: number, maxChars: number) {
   let previous = limit;
   let bestRank = 0;
-  for (let end = limit; end >= start + LOCAL_TEXT_LIMIT / 2; end--) {
+  for (let end = limit; end >= start + maxChars / 2; end--) {
     // Keep closing quotes and sequences like “？！” with the clause they close.
     if (SENTENCE_END.test(chars[end]) || CLOSING_MARK.test(chars[end])) continue;
     let marker = end - 1;
@@ -27,15 +27,16 @@ function localTextBoundary(chars: string[], start: number, limit: number) {
   return previous;
 }
 
-export function splitLocalText(text: string): string[] {
+export function splitLocalText(text: string, maxChars = LOCAL_TEXT_LIMIT): string[] {
+  if (!Number.isInteger(maxChars) || maxChars < 32 || maxChars > LOCAL_TEXT_LIMIT) throw new Error('口播分段上限无效');
   const chars = Array.from(text);
   if (!text.trim() || chars.length > 3000) throw new Error('讲解文字应为 1～3000 字');
   const chunks: string[] = [];
   let start = 0;
-  while (chars.length - start > LOCAL_TEXT_LIMIT) {
+  while (chars.length - start > maxChars) {
     // Leave enough text for the final request when the limit falls near the end.
-    const limit = Math.min(start + LOCAL_TEXT_LIMIT, chars.length - 12);
-    const end = localTextBoundary(chars, start, limit);
+    const limit = Math.min(start + maxChars, chars.length - 12);
+    const end = localTextBoundary(chars, start, limit, maxChars);
     chunks.push(chars.slice(start, end).join(''));
     start = end;
   }

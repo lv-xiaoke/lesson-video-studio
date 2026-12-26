@@ -5,7 +5,9 @@ import { VoiceStore } from '../src/server/voices/store.ts';
 import { SpeechStore } from '../src/server/narration/store.ts';
 import { createExampleLesson, parseLesson } from '../src/shared/lesson.ts';
 import { normalizeAiResult } from '../src/shared/ai-validation.ts';
-import { providerForModel, voiceOf, ZIPVOICE_MODEL, canGenerateScenes } from '../src/shared/narration.ts';
+import { defaultSpeech, legacySpeech, COSYVOICE_MODEL } from '../src/shared/local-speech.ts';
+import { splitLocalText } from '../src/server/voices/audio.ts';
+import { narrationSignature, providerForModel, voiceOf, ZIPVOICE_MODEL, canGenerateScenes } from '../src/shared/narration.ts';
 
 test('project speech service survives parsing and AI lesson/rewrite application', () => {
   const source = { ...createExampleLesson(), speechProvider: 'zipvoice' as const };
@@ -62,11 +64,56 @@ test('preview tasks retain voice identity and recover interrupted generation as 
     const voices = new VoiceStore(projects);
     const voice = voices.create({ name: '测试', path: 'voices/a/reference.wav', referenceText: '你好', durationSeconds: 4, hash: 'b'.repeat(64) });
     const preview = voices.preview(voice.id, '这是一句试听。');
+    assert.deepEqual(preview.speech, defaultSpeech);
     assert.equal(voices.claim()?.id, preview.id);
+    const second=voices.preview(voice.id, '这是一句试听。',legacySpeech);
+    assert.deepEqual(voices.claim()?.speech,legacySpeech);
+    assert.notEqual(second.id,preview.id);
     voices.recoverInterrupted();
     assert.equal(voices.getPreview(voice.id, preview.id)?.status, 'failed');
     voices.archive(voice.id);
     assert.throws(() => voices.preview(voice.id, '测试'), /停用/);
     assert.throws(() => voices.preview('missing', '测试'), /不存在/);
   } finally { projects.close(); }
+});
+
+test('new courses select CosyVoice 3 and bind the local profile without sharing audio across styles',()=>{
+  const projects=new ProjectStore(':memory:');
+  try {
+    const course=projects.create('连贯口播');
+    assert.equal(course.lesson.speechProvider,'cosyvoice');
+    assert.equal(providerForModel(COSYVOICE_MODEL),'cosyvoice');
+    const engine={model:COSYVOICE_MODEL,pricePer10k:0};
+    const store=new SpeechStore(projects);
+    const voice=new VoiceStore(projects).create({name:'讲师',referenceText:'录音文字',durationSeconds:5,
+      path:'voices/test/reference.wav', hash:'d'.repeat(64)});
+    const s=course.lesson.scenes[0];
+    s.voice={voiceId:voice.id,speed:1,style:'explain'};
+    const saved=projects.save(course.id,course.lesson,course.version);
+    assert.equal(saved.lesson.scenes[0].voice?.style,'explain');
+    assert.throws(()=>parseLesson({...course.lesson,scenes:[{...s,voice:{...s.voice,style:'bad'}}]}));
+    const job=store.enqueue(saved.id,saved.version,[s.id],engine).jobs[0];
+    assert.equal(job.referenceHash,voice.hash);
+    assert.equal(job.voice.style,'explain');
+    assert.equal(job.signature,narrationSignature(s,'cosyvoice'));
+    assert.notEqual(job.signature,narrationSignature(s,'zipvoice'));
+    assert.equal(store.claim()?.id,job.id);
+    store.complete(job.id,{path:'test.wav',durationSeconds:4,bytes:100,usageCharacters:50});
+    assert.equal(store.ready(saved,COSYVOICE_MODEL).length,1);
+    assert.equal(store.ready(saved,ZIPVOICE_MODEL).length,0);
+    s.voice.style='story';
+    const changed=projects.save(course.id,course.lesson,saved.version);
+    assert.equal(store.ready(changed,COSYVOICE_MODEL).length,0);
+    assert.equal(store.enqueue(changed.id,changed.version,[s.id],engine).jobs[0].voice.style,'story');
+  }finally{projects.close()}
+});
+
+test('the local segmenter keeps short sentences together and avoids an isolated final word',()=>{
+  const phrase='昨天点面，记得吗？别放香菜。今天，还是老样子。';
+  assert.deepEqual(splitLocalText(phrase,80),[phrase]);
+  const text=phrase.repeat(7);
+  const chunks=splitLocalText(text,80);
+  assert.equal(chunks.join(''),text);
+  assert.ok(chunks.every(s=>Array.from(s).length<=80&&s.length>=12));
+  assert.throws(()=>splitLocalText(text,0));
 });

@@ -46,9 +46,13 @@ def clean_text(text):
     return text
 
 
-def transcribe(recognizer, samples):
+def transcribe(recognizer, samples, timed=False):
     import numpy as np
     stream = recognizer.create_stream()
     stream.accept_waveform(24000, np.array(samples, dtype=np.float32) / 32768.0)
     recognizer.decode_stream(stream)
-    return clean_text(stream.result.text)
+    result = stream.result
+    text = clean_text(result.text)
+    if timed:
+        return {"text": text, "marks": list(zip(result.tokens, result.timestamps))}
+    return text

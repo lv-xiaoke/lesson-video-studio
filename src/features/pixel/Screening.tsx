@@ -1,4 +1,6 @@
 'use client';
+import {LocalSpeechControls} from '../voices/LocalSpeechControls';
+import {defaultSpeech,legacySpeech,localModels,speechLabel,type LocalSpeech} from '@/shared/local-speech';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {clock,FPS,sceneNames,type Detail,type Phase,type Film} from '@/shared/pixel';
@@ -27,6 +29,8 @@ export function Screening({id}:{id:string}){
   const [movie,setMovie]=useState<Detail>();
   const [problem,setProblem]=useState('');
   const [attempt,setAttempt]=useState(0);
+  const [redub,setRedub]=useState(false);
+  const [speech,setSpeech]=useState<LocalSpeech>(defaultSpeech);
   const [working,setWorking]=useState(false);
   const [at,setAt]=useState(0);
   const [playing,setPlaying]=useState(false);
@@ -98,11 +102,11 @@ export function Screening({id}:{id:string}){
     if(row.offsetTop<box.scrollTop||row.offsetTop+row.offsetHeight>box.scrollTop+box.clientHeight)
       box.scrollTop=row.offsetTop-box.clientHeight/3;
   },[at,ready]);
-  async function remaster(){
+  async function remaster(settings?:LocalSpeech){
     if(working)return;
     setWorking(true);setProblem('');
     try{
-      const response=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'remaster'})});
+      const response=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'remaster',speech:settings})});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||'重制失败');
       window.location.assign('/pixel/'+data.id);
@@ -162,20 +166,30 @@ export function Screening({id}:{id:string}){
           <div className={ui.actions}>
           {movie.versions&&movie.versions.length>1&&
             <label>版本<select aria-label="切换影片版本" value={id} onChange={e=>window.location.assign('/pixel/'+e.target.value)}>
-              {movie.versions.map((v,i)=><option key={v.id} value={v.id}>第 {i+1} 版{v.status==='failed'?' · 已暂停':v.status==='succeeded'?'':' · 制作中'}</option>)}
+              {movie.versions.map((v,i)=><option key={v.id} value={v.id}>第 {i+1} 版 · {localModels[v.provider]}{v.status==='failed'?' · 已暂停':v.status==='succeeded'?'':' · 制作中'}</option>)}
             </select></label>}
+          {ready&&<button className={ui.remake} disabled={working} aria-expanded={redub}
+            onClick={()=>setRedub(v=>!v)}>重新配音</button>}
           {ready&&<button className={ui.remake} disabled={working} onClick={()=>void remaster()}
-            title="保留分镜和有效录音，自动复听再导出一版。全程在本机完成，不请求模型。">本地重制</button>}
+            title="保留分镜和有效录音，自动复听再导出一版。全程在本机完成，不请求云端导演。">本地重制</button>}
           {ready&&<a href={base+'/film.mp4?download=1'} download className={ui.go}>
             <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M10 1v12m-5-5l5 5 5-5M3 13v5h14v-5"/></svg>
             下载 MP4
           </a>}
           </div>
         </div>
+        {ready&&redub&&<section className={ui.redub} aria-label="重新配音">
+          <div className={ui.redubHead}>
+            <div><strong>重新配音</strong><span>沿用原分镜和「{movie.voiceName}」，仅在本机生成新版本，保留原片。</span></div>
+            <button className={ui.go} disabled={working} onClick={()=>void remaster(speech)}>{working?'正在提交…':'生成新版本'}</button>
+          </div>
+          <LocalSpeechControls value={speech} onChange={setSpeech} disabled={working} voiceId={movie.brief.voiceId}
+            sample={shots?.[0]?.lines.join('')}/>
+        </section>}
         {!ready&&<section aria-label="制作进度" className={ui.progressBox}>
           <div className={ui.stepper}>
             {steps.map(({name,label},i)=><div key={name} className={i===phase?ui.now:i<phase?ui.past:''}>
-              <b>{i<phase?'✓':i+1}</b>{label}
+              <b>{i<phase?'✓':i+1}</b>{movie.sourceId&&name==='plan'?'复用分镜':label}
             </div>)}
           </div>
           <progress max={100} value={percent} aria-label="制作完成度"/>
@@ -238,7 +252,7 @@ export function Screening({id}:{id:string}){
           <aside className={ui.shots}>
             <div className={ui.listTitle}><h2>{movie.brief.story?'分镜与对白':'分镜与口播'}</h2><span>{shots?shots.length+' 镜':'构思中'}</span></div>
             <div ref={list} className={ui.rows}>
-              {!shots&&<p>{failed?'本次未生成分镜。':'导演正在把你的想法拆成镜头，完成后会显示每一镜的画面安排和旁白。'}</p>}
+              {!shots&&<p>{failed?'本次未生成分镜。':movie.sourceId?'正在读取原片分镜和本地音色。':'导演正在把你的想法拆成镜头，完成后会显示每一镜的画面安排和旁白。'}</p>}
               {shots?.map((s,i)=>{
                 const t=film?.shots[i];
                 return <button key={i} className={ui.row} onClick={()=>seek(i)} aria-current={at===i}>
@@ -257,17 +271,19 @@ export function Screening({id}:{id:string}){
         </div>
         {report?.listening&&<div className={ui.listening}>
           <strong>本地校音</strong>
-          <span>复听 {report.listening.checked} / {report.voiceCount} 句</span>
-          <span>重录 {report.listening.retakes} 句，采用 {report.listening.replaced} 句</span>
+          <span>复听 {report.listening.checked} / {report.segments??report.voiceCount} 段</span>
+          <span>重录 {report.listening.retakes} 段，采用 {report.listening.replaced} 段</span>
           {report.listening.reviewLines.length>0&&<span>建议复核
-            {report.listening.reviewLines.map(n=><button key={n} onClick={()=>scrub((film?.captions[n-1].startMs||0)/1000)}>第 {n} 句</button>)}
+            {report.listening.reviewLines.map(n=><button key={n} onClick={()=>scrub((report.segmentStarts?.[n-1]??film?.captions[n-1]?.startMs??0)/1000)}>第 {n} 段</button>)}
           </span>}
         </div>}
         <section className={ui.record}>
           <div><b>创作要求</b><span>{movie.brief.prompt}</span></div>
           <div><b>分镜导演</b><span>{movie.sourceId?'沿用原分镜 · 本地重制':(movie.brief.engine==='deerflow'?'DeerFlow · ':'')+movie.model}
             {!movie.sourceId&&movie.usage&&' · '+(movie.usage.promptTokens+movie.usage.completionTokens).toLocaleString('zh-CN')+' tokens'}</span></div>
-          <div><b>{movie.brief.story?'本地配音':'本地旁白'}</b><span>ZipVoice · {movie.voiceName}{report?' · '+report.voiceCount+' 句':''}</span></div>
+          <div><b>{movie.brief.story?'本地配音':'本地旁白'}</b><span>{speechLabel(movie.brief.speech??legacySpeech)} · {movie.voiceName}
+            {report&&<> · {report.segments??report.voiceCount} 段 · {report.voiceCount} 条字幕</>}
+            {report&&Math.abs(report.speed-(movie.brief.speech?.speed??1))>.001&&<> · 成片 {report.speed.toFixed(2)}×</>}</span></div>
           {report&&<div><b>导出检查</b><span>{report.frames} 帧 · {report.blackFrames} 黑帧 · 48 kHz 立体声 · {(report.bytes/1048576).toFixed(1)} MB</span></div>}
         </section>
       </>}

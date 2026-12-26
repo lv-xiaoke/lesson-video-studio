@@ -264,9 +264,10 @@ export function StoryFrame({frame,film,index}:{frame:Frame;film:Film;index:numbe
   const u=ease(f,0,t.frames);
   const zoom=t.camera==='close'?1.063-.026*u:t.camera==='push'?1+.066*u:t.camera==='follow'?1.045:1;
   const pan=t.camera==='follow'?round((.5-u)*12):0;
-  const caption=film.captions[index*2+Number(f>=t.second)];
-  const show=g*1000/FPS+.51>=caption.startMs&&g*1000/FPS<caption.endMs;
-  const text=caption.text;
+  const ms=Math.round(g*1000/FPS);
+  const caption=film.captions.find(c=>ms>=c.startMs&&ms<c.endMs);
+  const show=!!caption;
+  const text=caption?.text||' ';
   const sz=fit(text,281,10.8),w=round(sz*textWidth(text)+17);
   const curtain=ease(f,-2,7);
   return <svg width="100%" height="100%" viewBox="0 0 320 180" shapeRendering="crispEdges" style={{display:'block',background:C.ink}}>

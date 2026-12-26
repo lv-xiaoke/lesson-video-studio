@@ -1,3 +1,4 @@
+import { releaseCosyVoice } from '../server/providers/tts/cosyvoice.ts';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { getStore } from '../server/db/index.ts';
@@ -77,4 +78,4 @@ try {
       store.finish(job.id, output); console.log(`完成：${output}`);
     } catch (error) { const message = error instanceof Error ? error.message : String(error); store.fail(job.id, message); console.error(`任务失败：${message}`); }
   }
-} finally { store.close(); guard.close(); }
+} finally { releaseCosyVoice(); store.close(); guard.close(); }

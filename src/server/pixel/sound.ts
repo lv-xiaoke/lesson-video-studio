@@ -14,7 +14,7 @@ export function chooseSpeed(total:number,seconds:Seconds) {
 }
 export function speechLevel(line:Buffer){
   let sum=0;
-  if(line.length%2||line.length<.35*rate*2||line.length>12*rate*2)throw new Error('本地旁白长度异常');
+  if(line.length%2||line.length<.35*rate*2||line.length>26*rate*2)throw new Error('本地旁白长度异常');
   for(let k=0;k<line.length;k+=2)sum+=(line.readInt16LE(k)/32768)**2;
   const level=Math.sqrt(sum*2/line.length);
   if(level<.001||level>.62)throw new Error('旁白音量异常，请检查本机音色');
@@ -65,7 +65,8 @@ export function lipSync(pcm:Buffer){
 }
 
 export function mix(film:Film,lines:Buffer[]){
-  if(lines.length!==film.shots.reduce((n,s)=>n+s.lines.length,0))throw new Error('口播条数和分镜不符');
+  const starts=film.speechStarts??film.shots.flatMap(s=>s.lines.map((_,i)=>s.from+(i?s.second:s.first)));
+  if(lines.length!==starts.length)throw new Error('口播条数和分镜不符');
   const length=film.frames*rate/FPS;
   const l=new Float32Array(length),r=new Float32Array(length),vo=new Float32Array(length);
   const duck=new Float32Array(length);
@@ -135,7 +136,7 @@ export function mix(film:Film,lines:Buffer[]){
       [69,74,78,81,86].forEach((n,i)=>pluck(t+.39+i*.175,n,1.27,.023,(i-2)*.22));
     }
   }
-  let previous=0,line=0;
+  let previous=0;
   for(const [i,shot] of film.shots.entries()){
     const base=shot.from/FPS,hit=base+shot.hit/FPS,reveal=base+shot.reveal/FPS;
     const side=i%2?.54:-.54;
@@ -214,9 +215,10 @@ export function mix(film:Film,lines:Buffer[]){
       if(['discover','hook','wrap','compare','chat'].includes(shot.scene))
         pluck(reveal+.105,keys[4]+12,.49,.026,.16);
     }
-    for(let part=0;part<shot.lines.length;part++){
-      const pcm=lines[line++];
-      const start=sample(base+(part?shot.second:shot.first)/FPS),n=pcm.length/2;
+  }
+  // Keep each performance intact even while the image and captions change.
+  for(const [i,pcm] of lines.entries()){
+      const start=sample(starts[i]/FPS),n=pcm.length/2;
       const gain=clamp(.109/speechLevel(pcm),.22,10);
       if(start<previous||start+n>length)throw new Error('配音越过时间轴');
       previous=start+n;
@@ -226,7 +228,6 @@ export function mix(film:Film,lines:Buffer[]){
         const k=start+j;
         if(k>=0&&k<length)duck[k]=Math.max(duck[k],Math.min(1,1+j/2640,1+(n-j)/4080));
       }
-    }
   }
   const pcm=Buffer.alloc(length*4);
   for(let i=0;i<length;i++){

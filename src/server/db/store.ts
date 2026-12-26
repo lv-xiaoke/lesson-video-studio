@@ -31,7 +31,7 @@ export class ProjectStore {
   list(): Project[] { return this.db.prepare('SELECT * FROM projects ORDER BY updated_at DESC').all().map(row => decodeProject(row)); }
   get(id: string): Project | undefined { const row = this.db.prepare('SELECT * FROM projects WHERE id=?').get(id); return row ? decodeProject(row) : undefined; }
   create(title: string): Project {
-    const lesson = parseLesson(createExampleLesson(title));
+    const lesson = parseLesson({ ...createExampleLesson(title), speechProvider: 'cosyvoice' });
     const id = randomUUID();
     this.db.prepare('INSERT INTO projects VALUES(?,?,?,?)').run(id, 1, JSON.stringify(lesson), new Date().toISOString());
     return this.get(id)!;

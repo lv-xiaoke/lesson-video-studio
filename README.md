@@ -2,7 +2,7 @@
 
 使用 Next.js、React 与 Remotion，将教学内容组织成小节，在网页中编辑、保存、预览并提交后台制作视频。
 
-首页提供两种制作方式。输入一句话即可自动制作 45、60、75 或 90 秒的像素短片，由 DeerFlow 或直连 DeepSeek 编排分镜，ZipVoice 在本机配音，Remotion 与 FFmpeg 输出带字幕、配乐和动作音效的 1080p MP4。需要逐节控制内容时，下方的课程项目仍支持 DeepSeek 备课、人工编辑、腾讯云、MiniMax 或 ZipVoice 旁白和手动导出。
+首页提供两种制作方式。输入一句话即可自动制作 45、60、75 或 90 秒的像素短片，由 DeerFlow 或直连 DeepSeek 编排分镜，默认由 CosyVoice 3 在本机配音，也可切换 ZipVoice，Remotion 与 FFmpeg 输出带字幕、配乐和动作音效的 1080p MP4。需要逐节控制内容时，下方的课程项目仍支持 DeepSeek 备课、人工编辑、CosyVoice 3、ZipVoice、腾讯云或 MiniMax 旁白和手动导出。
 
 选择「面馆短剧 · 20 秒」可制作《为什么 AI Agent 需要记忆》的点餐故事。选一碗面和一种忌口，导演在六个连续镜头里安排对白、运镜和角色动作。小狗、机器人和三花猫厨师共用同一份订单。工作台复用三幅已生成的像素布景，按实录对白驱动表情、机械臂、配菜和面碗的逐帧动画。
 
@@ -59,7 +59,19 @@ DEEPSEEK_MODEL=deepseek-flash
 
 可生成整份课程或改写选中小节，并通过「查看草稿记录」切换历史结果。应用前校验课程版本，避免覆盖后续编辑；没有后续修改时可撤销最近一次应用。密钥只在服务器使用，不返回浏览器。2026 年 11 月 25 日已通过一次真实 DeepSeek 整课生成测试：`deepseek-flash` 约 4.5 秒返回四节有效草稿；未自动应用或生成配音。生成内容仍需人工审核。
 
-### 配置腾讯云（默认）
+### 本地 CosyVoice 3（默认）
+
+新短片、新课程和音色库试听默认选择 **CosyVoice 3**。首页展开「音色与模型」，选择本地音色、风格和语速，可以先点「生成试听」。知识解说按自然语段配音，字幕单独排版。旧片点「重新配音」会用原分镜和音色生成新版本，无需调用导演。「本地重制」沿用原设置。旧课程保留原服务，只有未保存过服务的旧课程才读取 `TTS_PROVIDER`。
+
+工作台对接已有的 [Fun-CosyVoice3-0.5B-2512](https://github.com/FunAudioLLM/CosyVoice) 本地推理环境。程序不下载模型。将 `COSYVOICE_HOME` 设为运行目录的绝对路径，例如 `D:/models/cosy3`。若未设置，则从项目目录查找 `../../deerflow/.local/cosy3`。网页和 Worker 要能访问同一目录。更改配置后重启两者。该目录需要包含以下内容。
+
+- `env/Scripts/python.exe`（Windows）或 `env/bin/python`，已安装能使用 NVIDIA CUDA 的 PyTorch、官方推理依赖、SoundFile 和 SciPy。
+- `upstream/cosyvoice/` 及 `upstream/third_party/Matcha-TTS/` 源码。
+- `model/` 中完整的 2512 权重、分词器和 `cosyvoice3.yaml`。运行时为该版本加载推理配置。
+
+本机 Worker 通过标准输入输出调用 `tools/cosyvoice/engine.py`，首次生成才加载显存。连续任务复用同一模型，空闲约 30 秒或进入影片渲染时释放。模型和音色留在本机，参考录音与文字不会发给分镜导演。启动失败时会报告问题，可手动切换 ZipVoice。不会自动调用付费合成服务。可用 `/api/tts/config?provider=cosyvoice` 查看文件检查结果，再用「生成试听」验证显卡和真实推理。
+
+### 配置腾讯云（可选）
 
 1. 在[语音合成控制台](https://console.cloud.tencent.com/tts)开通服务，领取基础/精品音色免费资源包，并在「语音合成设置」确认后付费关闭。免费资源包有有效期，实际剩余额度以控制台为准。
 2. 创建专用于项目的子用户，开启编程访问并关联 `QcloudTTSFullAccess`，保存子用户的 `SecretId` 和 `SecretKey`。
@@ -71,7 +83,7 @@ TENCENT_SECRET_ID=你的SecretId
 TENCENT_SECRET_KEY=你的SecretKey
 ```
 
-4. 重启 Web 和 Worker。编辑器会显示「腾讯云精品音色」，默认智瑜（`101001`），也可选择智云、智燕、智瑞。
+4. 重启 Web 和 Worker。在编辑器选择「腾讯云」后会显示「腾讯云精品音色」，默认智瑜（`101001`），也可选择智云、智燕、智瑞。
 5. 先生成一小节试听，再生成其余配音，最后导出带配音 MP4。
 
 密钥仅放在本机 `.env.local`，不要写进网页、源码、聊天或 Git。客户端只知道配置是否齐全，不会收到密钥。
@@ -222,7 +234,7 @@ node scripts/verify-visuals.mjs
 - `src/features/`：项目列表和编辑界面。
 - `src/shared/`：项目、小节、任务的数据定义。
 - `src/video/`：预览与导出共用的教学画面和时间安排。
-- `src/server/`：SQLite、文件存储、配音队列、腾讯云 / MiniMax 接入和视频导出。
+- `src/server/`：SQLite、文件存储、配音队列、CosyVoice 3 / ZipVoice / 腾讯云 / MiniMax 接入和视频导出。
 - `src/worker/` 负责后台任务调度。
 - `src/server/pixel/` 负责导演、定时、音频、渲染和成片检查。
 - `src/video/pixel/` 提供角色、布景、道具、动画和封面。

@@ -1,3 +1,4 @@
+import { isLocalProvider } from '../../shared/local-speech.ts';
 import { randomUUID } from 'node:crypto';
 import { ConflictError, NotFoundError, ProjectStore } from '../db/store.ts';
 import { narrationSignature, providerForModel, voiceOf } from '../../shared/narration.ts';
@@ -36,7 +37,7 @@ export class SpeechStore {
         const scene = project.lesson.scenes.find(s => s.id === id)!;
         const provider = providerForModel(config.model);
         if (!voiceOf(scene, provider).voiceId || voiceOf(scene, provider).voiceId === 'unselected') throw new Error('请为全部所选小节选择音色');
-        const reference = provider === 'zipvoice' ? this.voices.active(voiceOf(scene, provider).voiceId) : undefined;
+        const reference = isLocalProvider(provider) ? this.voices.active(voiceOf(scene, provider).voiceId) : undefined;
         const signature = narrationSignature(scene, provider);
         const pending = existing.jobs.find(j => j.sceneId === id && j.signature === signature && j.model === config.model && (j.status === 'queued' || j.status === 'running'));
         if (pending) { result.jobs.push(pending); continue; }

@@ -1,3 +1,4 @@
+import { readSpeech, type LocalSpeech } from '../../shared/local-speech.ts';
 import { randomUUID } from 'node:crypto';
 import { ProjectStore, NotFoundError } from '../db/store.ts';
 import type { VoiceProfile, VoicePreview } from '../../shared/voices.ts';
@@ -24,11 +25,11 @@ export class VoiceStore {
   rename(id: string, name: string) { const voice = this.active(id); voice.name = label(name, 40); this.save(voice); return voice; }
   archive(id: string) { const voice = this.active(id); voice.archivedAt = new Date().toISOString(); this.save(voice); return voice; }
   private save(voice: VoiceProfile) { this.projects.db.prepare('UPDATE voice_profiles SET payload=? WHERE id=?').run(JSON.stringify(voice), voice.id); }
-  preview(voiceId: string, text: string) {
+  preview(voiceId: string, text: string, speech?: LocalSpeech) {
     this.active(voiceId);
     const pending = this.projects.db.prepare("SELECT id FROM voice_previews WHERE status IN ('queued','running')").all();
     if (pending.length >= 10) throw new Error('试听任务较多，请等待已有试听完成');
-    const job: VoicePreview = { id: randomUUID(), voiceId, text: label(text, 200), status: 'queued', path: null, durationSeconds: null, error: null, createdAt: new Date().toISOString() };
+    const job: VoicePreview = { speech: readSpeech(speech), id: randomUUID(), voiceId, text: label(text, 200), status: 'queued', path: null, durationSeconds: null, error: null, createdAt: new Date().toISOString() };
     this.projects.db.prepare('INSERT INTO voice_previews VALUES(?,?,?,?)').run(job.id, voiceId, job.status, JSON.stringify(job)); return job;
   }
   getPreview(voiceId: string, id: string) { const row = this.projects.db.prepare('SELECT payload FROM voice_previews WHERE id=? AND voice_id=?').get(id, voiceId); return row ? decode<VoicePreview>(row) : undefined; }

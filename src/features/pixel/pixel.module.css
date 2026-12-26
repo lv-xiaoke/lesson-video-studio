@@ -145,9 +145,9 @@
 .bar span{font:12px/1 system-ui;font-variant-numeric:tabular-nums;color:#ebf8ed}
 .bar input{flex:1;min-width:6px;margin:0;accent-color:#87e1b8;cursor:pointer;height:5px}
 @media(max-width:580px){.bar{gap:7px;padding:6px}.bar button{padding:3px}.bar span{font-size:11px}}
-.filmHead .actions{display:flex;align-items:center;gap:14px;flex-shrink:0}
-.actions label{font-size:0}
-.actions select{font-size:14px;background:white;color:#215641;border-radius:8px;padding:9px 12px;border:1px solid #c7d8cf;height:46px}
+.filmHead .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0;max-width:100%}
+.actions label{max-width:100%;font-size:0}
+.actions select{max-width:100%;font-size:14px;background:white;color:#215641;border-radius:8px;padding:9px 12px;border:1px solid #c7d8cf;height:46px}
 @media(max-width:660px){.filmHead .actions{flex-wrap:wrap;gap:7px}.filmHead .actions .go{flex-grow:1;padding:10px 15px}.actions select{height:41px}}
 .listening{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:#466656;margin-top:16px}
 .listening strong{color:#254d3b}
@@ -155,3 +155,10 @@
 .actions .remake{padding:8px 13px;height:46px;border-color:#bed2c8;color:var(--accent);white-space:nowrap;border-radius:8px}
 .actions .remake:hover{background:#e6f0e7}
 @media(max-width:860px){.filmHead{flex-direction:column;align-items:stretch}.filmHead .actions{gap:10px}.filmHead .actions .go{flex:1}.actions .remake{height:42px}}
+
+.advanced[hidden]{display:none}
+.redub{margin:0 0 20px;padding:18px 22px;border-radius:13px;border:1px solid #dce7df;background:#f8fbf8}
+.redubHead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.redubHead div{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap}
+.redubHead span{font-size:13px;color:var(--quiet)}
+.redubHead .go{font-size:14px;padding:9px 16px}

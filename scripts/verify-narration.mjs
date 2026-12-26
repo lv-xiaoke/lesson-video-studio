@@ -64,12 +64,14 @@ async function api(path, method = 'GET', body) {
 try {
   launch(['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(webPort)], 'web');
   await waitFor(async () => { try { return (await fetch(base)).ok; } catch { return false; } }, 45_000);
-  const config = await api('/api/tts/config'); assert.equal(config.data.configured, true);
+  const config = await api('/api/tts/config?provider=' + provider); assert.equal(config.data.configured, true);
   assert.equal(config.data.provider, provider);
   assert(!JSON.stringify(config.data).includes('fixture-not-a-real-key'));
   assert(!JSON.stringify(config.data).includes('fixture-secret')); assert(!JSON.stringify(config.data).includes('fixture-id'));
   let result = await api('/api/projects', 'POST', { title: '配音协议验收（测试音，不是真人配音）' });
   assert.equal(result.status, 201); let project = result.data;
+  assert.equal(project.lesson.speechProvider, 'cosyvoice');
+  project.lesson.speechProvider = provider;
   project.lesson.scenes.forEach((s, i) => { s.durationSeconds = 3; s.narration = ['先看有序数据。', '比较中间的数字。', '缩小范围后继续。'][i]; });
   project.lesson.scenes[0].kind = 'steps';
   project.lesson.scenes[0].content = '观察有序数据\n比较中间数字\n缩小搜索范围';

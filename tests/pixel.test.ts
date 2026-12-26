@@ -1,4 +1,9 @@
 import { test } from 'node:test';
+import fs from 'node:fs';
+import {resolve} from 'node:path';
+import {syncBuiltinESMExports} from 'node:module';
+import {defaultSpeech,legacySpeech,readSpeech} from '../src/shared/local-speech.ts';
+import {passages,passageLayout,subtitleParts,fitSpeed} from '../src/server/pixel/passages.ts';
 import assert from 'node:assert/strict';
 import { ProjectStore } from '../src/server/db/store.ts';
 import { VoiceStore } from '../src/server/voices/store.ts';
@@ -27,7 +32,7 @@ test('director accepts different subjects without special cases, refuses arbitra
   assert.equal(a.title,'树叶的四季'); assert.equal(a.shots[2].prop,'leaf');
   const b=readBoard({...raw,title:'轮船为什么能浮起来',shots:shots.map(s=>({...s,prop:'boat',left:'重力',right:'浮力'}))},45);
   assert.equal(b.shots[2].prop,'boat');assert.equal(b.shots[2].right,'浮力');
-  for(const bad of [{scene:'../../x'},{lines:['只说一句']},{lines:['','n']},{title:'x'.repeat(40)},{action:'exec'},{script:'alert(1)'},{prop:'external.svg'}])
+  for(const bad of [{scene:'../../x'},{lines:['一句','二句','三句']},{lines:['','n']},{title:'x'.repeat(40)},{action:'exec'},{script:'alert(1)'},{prop:'external.svg'}])
     assert.throws(()=>readBoard({...raw,shots:shots.map((s,i)=>i===1?{...s,...bad}:s)},45));
   assert.throws(()=>readBoard({...raw,shots:shots.slice(0,2)},45));
 });
@@ -150,13 +155,16 @@ test('production reuses accepted storyboards and validated voice lines after an 
   assert.notEqual(voiceKey('hash','想法'),voiceKey('other','想法'));
 });
 
-test('HTTP queues a one-sentence movie, enforces local mutation, and supports opening and resuming the same job',async()=>{
+test('HTTP queues a one-sentence movie, enforces local mutation, and supports opening and resuming the same job',async t=>{
   const home=await import('../src/app/api/pixel/route.ts');
   const detail=await import('../src/app/api/pixel/[id]/route.ts');
   const assets=await import('../src/app/api/pixel/[id]/[asset]/route.ts');
   const db=new ProjectStore(':memory:');
   const holder=globalThis as typeof globalThis & {lessonStore?:ProjectStore};
   const previous=holder.lessonStore,prevKey=process.env.DEEPSEEK_API_KEY;
+  const oldHome=process.env.COSYVOICE_HOME;
+  const runtime=resolve('test-only-missing-cosy-runtime');
+  process.env.COSYVOICE_HOME=runtime;
   try{
     holder.lessonStore=db;
     process.env.DEEPSEEK_API_KEY='test-not-a-model-key';
@@ -166,9 +174,16 @@ test('HTTP queues a one-sentence movie, enforces local mutation, and supports op
     const req=new Request('http://127.0.0.1:3000/api/pixel');
     assert.equal((await home.POST(request({prompt:'测试'},'https://example.org'))).status,400);
     assert.equal((await home.POST(request({prompt:'x'.repeat(6000)}))).status,400);
+    const missing=await home.POST(request({prompt:'如何看懂一张地图'}));
+    assert.equal(missing.status,400);
+    assert.match((await missing.json()).error,/CosyVoice 3/);
+    const exists=fs.existsSync;
+    t.mock.method(fs,'existsSync',(path:fs.PathLike)=>String(path).startsWith(runtime)||exists(path));
+    syncBuiltinESMExports();
     const response=await home.POST(request({prompt:'如何看懂一张地图'}));
     assert.equal(response.status,202);
     const job=await response.json();
+    assert.deepEqual(job.brief.speech,defaultSpeech);
     assert.equal(job.brief.seconds,75);assert.equal(job.brief.engine,'deerflow');
     const context={params:Promise.resolve({id:job.id})};
     const r=await detail.GET(req,context);
@@ -181,6 +196,8 @@ test('HTTP queues a one-sentence movie, enforces local mutation, and supports op
     const state=JSON.stringify(await (await home.GET()).json());
     assert.doesNotMatch(state,/私人引用|private.wav|test-not-a-model-key|a{64}/);
   }finally{
+    t.mock.restoreAll();syncBuiltinESMExports();
+    if(oldHome===undefined)delete process.env.COSYVOICE_HOME;else process.env.COSYVOICE_HOME=oldHome;
     holder.lessonStore=previous;
     if(prevKey===undefined)delete process.env.DEEPSEEK_API_KEY;else process.env.DEEPSEEK_API_KEY=prevKey;
     db.close();
@@ -348,6 +365,12 @@ test('a local remaster pins a completed take, excludes model editing and dedupli
     assert.notEqual(next.id,movie.id);
     assert.equal(next.sourceId,movie.id);assert.ok(!next.brief.polish);
     assert.equal(next.id,store.remaster(movie.id).id);
+    const zip=store.remaster(movie.id,legacySpeech);
+    assert.deepEqual(zip.brief.speech,legacySpeech);
+    assert.notEqual(zip.id,next.id);
+    assert.deepEqual(store.detail(movie.id).brief.speech,defaultSpeech);
+    assert.equal(zip.brief.voiceId,next.brief.voiceId);
+    assert.equal(zip.sourceId,movie.id);
     store.claim();store.fail(next.id,'interrupted');
     assert.ok(!store.resume(next.id,true).brief.polish);
     assert.equal(store.detail(movie.id).status,'succeeded');
@@ -491,4 +514,84 @@ test('theatre keeps substitutions, visible contact frames and local voices coher
   const lips=lipSync(bot);
   assert.ok(lips.some(x=>x>0)&&lips.every(x=>x>=0&&x<=4));
   assert.deepEqual(lipSync(Buffer.alloc(3200)),[0,0]);
+});
+
+test('continuous takes preserve words, cross unfinished cuts and keep the subtitle clock independent',async()=>{
+  const {readBoard,textWidth,FPS}=await feature();
+  const board=readBoard({...raw,shots:shots.map((s,i)=>({...s,lines:i===0?['一到秋天，']:i===1?
+    ['叶绿素就开始减少，原本被遮住的黄色就显出来了。']:s.lines}))},45);
+  const parts=passages(board);
+  assert.equal(parts.length,7);
+  assert.equal(parts[0].text,'一到秋天，叶绿素就开始减少，原本被遮住的黄色就显出来了。');
+  assert.deepEqual(parts[0].cues.map(c=>c.shot),[0,1,1]);
+  assert.equal(parts.map(p=>p.text).join(''),board.shots.flatMap(s=>s.lines).join(''));
+  for(const p of parts){
+    assert.equal(p.cues.map(c=>c.text).join(''),p.text);
+    assert.ok(p.cues.every(c=>textWidth(c.text)<=19));
+  }
+  const pcm=parts.map((_,i)=>Buffer.alloc((i?5:8)*48000));
+  const words=Array.from(parts[0].text.replace(/[，。]/g,''));
+  const film=passageLayout(board,parts,pcm,45,[words.map((ch,i)=>[ch,i<4?i*.24:1.8+(i-4)*.22])],1);
+  assert.equal(film.frames,45*FPS);
+  assert.equal(film.speechStarts?.length,7);
+  assert.equal(film.captions.length,15);
+  assert.equal(film.shots[1].from,film.speechStarts![0]+Math.round(1.8*FPS));
+  assert.equal(film.captions[1].startMs,Math.round(film.shots[1].from*1000/FPS));
+  for(const [i,c] of film.captions.entries()){
+    assert.ok(c.endMs>c.startMs&&c.endMs<=45000);
+    if(i)assert.ok(c.startMs>=film.captions[i-1].endMs);
+  }
+  for(const [i,start] of film.speechStarts!.entries()){
+    assert.ok(start+Math.ceil(pcm[i].length*FPS/48000)<=(film.speechStarts![i+1]??film.frames));
+  }
+  const fallback=passageLayout(board,parts,pcm,45,[],1);
+  assert.equal(fallback.shots.at(-1)!.from+fallback.shots.at(-1)!.frames,45*FPS);
+  assert.equal(fallback.captions.map(c=>c.text).join(''),film.captions.map(c=>c.text).join(''));
+  assert.equal(fitSpeed(65,75,1,false),1);
+  assert.ok(fitSpeed(80,75,1,false)>1);
+  assert.throws(()=>passageLayout(board,parts,pcm.slice(1),45,[],1));
+  assert.throws(()=>passageLayout(board,parts,pcm.map(()=>Buffer.alloc(9*48000)),45,[],1));
+  const phrase='你听到的“AI Agent”，为什么总是记不住昨天的订单？';
+  const cues=subtitleParts(phrase);
+  assert.equal(cues.join(''),phrase);
+  assert.ok(cues.every(c=>!/^([。！？”、，])/u.test(c)&&textWidth(c)<=19));
+});
+
+test('redubs share the script across engines but cache raw recordings by voice, engine, style and take',async()=>{
+  const {voiceKey}=await import('../src/server/pixel/produce.ts');
+  const {sameScript,sameSource,groupTakes}=await feature();
+  const a={...settings,speech:defaultSpeech},b={...settings,speech:legacySpeech};
+  assert.ok(sameScript(a,b)&&sameScript(a,settings));
+  assert.ok(!sameSource(a,b)&&!sameSource(a,settings));
+  assert.ok(!sameScript(a,{...b,voiceId:'another'}));
+  assert.equal(groupTakes([{brief:a},{brief:b},{brief:settings}]).length,1);
+  const key=voiceKey('hash','来一碗面。',defaultSpeech);
+  assert.notEqual(key,voiceKey('hash','来一碗面。',legacySpeech));
+  assert.notEqual(key,voiceKey('hash','来一碗面。',{...defaultSpeech,style:'clone'}));
+  assert.notEqual(key,voiceKey('hash','来一碗面。',defaultSpeech,true));
+  assert.equal(key,voiceKey('hash','来一碗面。',{...defaultSpeech,speed:1.1}));
+  assert.deepEqual(readSpeech(undefined),defaultSpeech);
+  for(const a of [null,[],{},'cosyvoice',{provider:'cloud'},{...defaultSpeech,style:'toString'},
+    {...defaultSpeech,speed:NaN},{...defaultSpeech,speed:0},{...defaultSpeech,reference:'../../x'}])
+    assert.throws(()=>readSpeech(a));
+});
+
+test('director allows an oral paragraph without turning subtitle boundaries into repeated speech requests',async()=>{
+  const {directFilm}=await provider();
+  const {editingReason}=await import('../src/server/pixel/edit.ts');
+  const text='昨天还是满树的绿叶，怎么才过了一夜，就有几片变黄了呢？';
+  const engine=async(prompt:string)=>{
+    assert.match(prompt,/连贯口播/);
+    assert.doesNotMatch(prompt,/9 到 13|两句旁白|每句必须|voice-1|cosyvoice|zipvoice/);
+    return {value:{...raw,shots:shots.map((shot,i)=>({...shot,lines:i===0?text:[text]}))},usage:null};
+  };
+  const {board}=await directFilm({...settings,speech:defaultSpeech},'local-test',{deerflow:engine,deepseek:engine});
+  assert.deepEqual(board.shots[0].lines,[text]);
+  assert.equal(passages(board).length,shots.length);
+  assert.ok(passages(board).every(p=>p.cues.length>1&&p.text===text));
+  const {readBoard,readBrief}=await feature();
+  const long=readBoard({...raw,shots:shots.map((shot,i)=>i===1?{...shot,lines:[text+text]}:shot)},45);
+  assert.match(editingReason(long,45)!,/过长/);
+  assert.throws(()=>readBrief({...settings,speech:{...defaultSpeech,speed:2}}));
+  assert.equal(readBrief({...settings,speech:{...defaultSpeech,speed:1.15}}).speech?.speed,1.15);
 });

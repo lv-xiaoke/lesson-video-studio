@@ -1,4 +1,5 @@
 'use client';
+import { isLocalProvider, localModels } from '@/shared/local-speech';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Player, type PlayerRef } from '@remotion/player';
@@ -69,13 +70,14 @@ export function Editor({ projectId }: { projectId: string }) {
   function changeProvider(provider: SpeechProvider) {
     if (!draft) return;
     player.current?.pause(); setSpeechConfig(null); setConfigError('');
-    setDraft({ ...draft, speechProvider: provider, scenes: draft.scenes.map(s => ({ ...s, voice: { voiceId: 'unselected', speed: s.voice?.speed || 1 } })) });
-    setMessage('配音服务已切换，请选择音色后应用到全部小节。');
+    const keep = isLocalProvider(provider) && isLocalProvider(draft.speechProvider ?? speechConfig?.provider);
+    setDraft({ ...draft, speechProvider: provider, scenes: keep ? draft.scenes : draft.scenes.map(s => ({ ...s, voice: { voiceId: 'unselected', speed: s.voice?.speed || 1 } })) });
+    setMessage(keep ? '已保留本地音色和语速，新模型会单独生成配音。' : '配音服务已切换，请选择音色后应用到全部小节。');
   }
   function applyVoiceToAll(voice: VoiceSettings) {
     if (!draft) return;
     player.current?.pause(); setDraft({ ...draft, scenes: draft.scenes.map(s => ({ ...s, voice: { ...voice } })) });
-    setMessage('已将音色和语速应用到全部小节，生成配音时会自动保存。');
+    setMessage('已将声音设置应用到全部小节，生成配音时会自动保存。');
   }
   const allAudio: PreviewAudio = {};
   if (draft) for (const scene of draft.scenes) {
@@ -232,7 +234,7 @@ export function Editor({ projectId }: { projectId: string }) {
             <div className="speech-overview-top"><div><h2>整片配音 <span>{Object.keys(allAudio).length} / {draft.scenes.length} 节已就绪</span></h2><p>{voiceHelp}</p></div>
               <button className="primary" disabled={busy || pendingSpeech || !speechConfig?.configured || !voicesReady || missing.length === 0} onClick={() => void generateNarration(missing)}>{pendingSpeech ? '正在生成配音…' : missing.length === draft.scenes.length ? `为全部小节生成配音（${missing.length} 节）` : missing.length ? `补齐配音（${missing.length} 节）` : '全部配音已就绪'}</button>
             </div><progress aria-label="配音完成进度" max={draft.scenes.length} value={Object.keys(allAudio).length} />
-            <div className="speech-overview-bottom"><span>{Array.from(missingText).length} 字符待生成{speechConfig?.provider === 'zipvoice' ? ' · 本地 ZipVoice，无 API 费用' : speechConfig?.provider === 'tencent' ? ' · 腾讯云精品音色' : batchEstimate === null ? '' : ` · 参考费用 ¥${batchEstimate.toFixed(4)}`}</span><button className="text-button" onClick={() => openInspector('sound')}>试听 / 调整当前节声音</button></div>
+            <div className="speech-overview-bottom"><span>{Array.from(missingText).length} 字符待生成{isLocalProvider(speechConfig?.provider) ? ' · 本地 '+localModels[speechConfig.provider]+'，无 API 费用' : speechConfig?.provider === 'tencent' ? ' · 腾讯云精品音色' : batchEstimate === null ? '' : ` · 参考费用 ¥${batchEstimate.toFixed(4)}`}</span><button className="text-button" onClick={() => openInspector('sound')}>试听 / 调整当前节声音</button></div>
             {speechError && <p className="error" role="alert">{speechError}</p>}
           </section>}
           {stage === 'export' && <section className={'export-check ' + (readiness.ready ? 'is-ready' : '')} aria-label="导出检查">

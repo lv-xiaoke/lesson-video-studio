@@ -1,8 +1,8 @@
 import { getStore } from '@/server/db';
 import { SpeechStore } from '@/server/narration/store';
-import { speechConfig } from '@/server/providers/tts';
+import { checkedSpeechConfig } from '@/server/providers/tts';
 import { errorResponse, localMutation } from '@/server/http';
-import { zipvoiceHealth } from '@/server/providers/tts/zipvoice';
+import { isLocalProvider } from '@/shared/local-speech';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ projectId: string }> };
@@ -17,9 +17,8 @@ export async function POST(request: Request, context: Context) {
     localMutation(request); const { projectId } = await context.params;
     const project = getStore().get(projectId);
     if (!project) return Response.json({ error: '项目不存在' }, { status: 404 });
-    let config = speechConfig(project.lesson.speechProvider);
-    if (config.provider === 'zipvoice') config = await zipvoiceHealth();
-    if (config.provider === 'zipvoice' && !config.configured) throw new Error(config.reason);
+    const config = await checkedSpeechConfig(project.lesson.speechProvider);
+    if (isLocalProvider(config.provider) && !config.configured) throw new Error(config.reason);
     if (!config.configured) throw new Error(config.provider === 'tencent'
       ? '尚未配置腾讯云。请在 .env.local 填写 TENCENT_SECRET_ID 和 TENCENT_SECRET_KEY，并重启 Web 和 Worker'
       : '尚未配置 MiniMax。请在 .env.local 填写 MINIMAX_API_KEY，并重启 Web 和 Worker');

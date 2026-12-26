@@ -1,25 +1,25 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import type { VoiceProfile } from '@/shared/voices';
-import type { SpeechConfig } from '@/shared/narration';
 import type { VoiceImport, AsrConfig } from '@/shared/voice-import';
 import { voiceImportEditorValues } from '@/shared/voice-import';
 import { request } from '../editor/api';
 import { MediaImport } from './MediaImport';
-import { VoiceCollection, pauseOtherMedia } from './VoiceCollection';
+import { VoiceCollection } from './VoiceCollection';
+import { pauseOtherMedia } from './LocalSpeechControls';
 import { VoiceIcon, VoiceWave } from './VoiceIcon';
 import './voices.css';
 const statusText = { queued: '等待后台处理', running: '提取与识别中', succeeded: '待检查并保存', failed: '导入失败' };
 export function VoiceManager() {
   const [voices, setVoices] = useState<VoiceProfile[]>([]); const [imports, setImports] = useState<VoiceImport[]>([]);
   const [selectedId, setSelectedId] = useState(''); const [edits, setEdits] = useState<Record<string, { name: string; text: string }>>({});
-  const [config, setConfig] = useState<AsrConfig | null>(null); const [ttsReady, setTtsReady] = useState(false);
+  const [config, setConfig] = useState<AsrConfig | null>(null);
   const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [savingId, setSavingId] = useState('');
   const refreshVoices = useCallback(async () => { setVoices(await request<VoiceProfile[]>('/api/voices')); }, []);
   useEffect(() => {
     let active = true;
     const poll = async () => { try { const jobs = await request<VoiceImport[]>('/api/voice-imports'); if (active) { setImports(jobs); setSelectedId(current => current || jobs[0]?.id || ''); } } catch { if (active) setError('暂时无法读取导入进度，将自动重试'); } };
-    const settings = async () => { try { const [asr, tts] = await Promise.all([request<AsrConfig>('/api/voice-imports/config'), request<SpeechConfig>('/api/tts/config?provider=zipvoice')]); if (active) { setConfig(asr); setTtsReady(tts.configured); } } catch { if (active) setConfig({ provider: 'sensevoice', configured: false, reason: '无法读取本地服务状态，请检查服务是否启动' }); } };
+    const settings = async () => { try { const asr = await request<AsrConfig>('/api/voice-imports/config'); if (active) setConfig(asr); } catch { if (active) setConfig({ provider: 'sensevoice', configured: false, reason: '无法读取本地服务状态，请检查服务是否启动' }); } };
     void poll(); void settings(); void refreshVoices().catch(e => { if (active) setError(e.message); });
     const timer = setInterval(poll, 2000); const configTimer = setInterval(settings, 10000);
     return () => { active = false; clearInterval(timer); clearInterval(configTimer); };
@@ -47,7 +47,7 @@ export function VoiceManager() {
     <main id="voice-workspace" className="voice-main">
       <div className="voice-page-heading"><div><h1>音色库</h1><p>管理你的讲解声音，让每一节课都有熟悉的声线。</p></div><div className="voice-page-actions"><span className={'voice-service-state ' + (config?.configured ? 'ready' : '')}><i aria-hidden="true" />{config ? config.configured ? '本地识别已就绪' : '本地识别未就绪' : '正在连接本地识别'}</span><a className="voice-add-link" href="#voice-import-form"><VoiceIcon name="plus" />添加音色</a></div></div>
       {(error || message) && <p className={error ? 'voice-notice error' : 'voice-notice'} role={error ? 'alert' : 'status'}>{error || message}</p>}
-      <VoiceCollection voices={voices} ready={ttsReady} onRefresh={refreshVoices} />
+      <VoiceCollection voices={voices} onRefresh={refreshVoices} />
       <div className="voice-workbench-heading"><div><h2>添加一段新的声音</h2><p>从视频或录音开始，提取、校对，再收进音色库。</p></div><span>上传素材 <i aria-hidden="true">／</i> 检查原文 <i aria-hidden="true">／</i> 保存音色</span></div>
       <div className="voice-workspace">
         <div className="voice-import-column"><MediaImport config={config} onCreated={job => { setImports(current => [job, ...current.filter(j => j.id !== job.id)]); setSelectedId(job.id); setMessage(''); }} onVoiceSaved={refreshVoices} />

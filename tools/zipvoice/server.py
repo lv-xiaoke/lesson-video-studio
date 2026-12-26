@@ -124,8 +124,9 @@ def serve(config, deadline, stage):
                 deadline.value = time.monotonic() + timeout
                 stage.value = 4 if is_asr else 3
                 if is_asr:
-                    result = transcribe(recognizer, samples)
-                    return self.reply(200, json.dumps({"text": result}, ensure_ascii=False).encode())
+                    timed = payload.get("timed") is True
+                    result = transcribe(recognizer, samples, timed=timed)
+                    return self.reply(200, json.dumps(result if timed else {"text": result}, ensure_ascii=False).encode())
                 generation = sherpa_onnx.GenerationConfig()
                 generation.reference_audio = np.array(samples, dtype=np.float32) / 32768.0
                 generation.reference_sample_rate = 24000

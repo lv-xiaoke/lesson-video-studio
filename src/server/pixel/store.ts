@@ -1,3 +1,4 @@
+import {readSpeech,type LocalSpeech} from '../../shared/local-speech.ts';
 import {randomUUID} from 'node:crypto';
 import {type ProjectStore, ConflictError, NotFoundError} from '../db/store.ts';
 import {VoiceStore} from '../voices/store.ts';
@@ -42,15 +43,15 @@ export class PixelStore {
     if(!row)throw new NotFoundError('未找到这条影片');
     return publicMovie(row);
   }
-  remaster(sourceId:string){
+  remaster(sourceId:string,speech?:LocalSpeech){
     const source=this.detail(sourceId);
     if(source.status!=='succeeded')throw new ConflictError('只能重制已完成的影片');
     const voice=this.voices.active(source.brief.voiceId!);
     const row=this.projects.db.prepare('SELECT spec FROM pixel_movies WHERE id=?').get(sourceId);
     if(JSON.parse(String(row?.spec)).voiceHash!==voice.hash)throw new ConflictError('音色版本已改变，无法复用原录音');
-    return this.queue({...source.brief,polish:false},source.model,sourceId);
+    return this.queue({...source.brief,...(speech?{speech:readSpeech(speech)}:{}),polish:false},source.model,sourceId);
   }
-  enqueue(input:Brief,model:string){return this.queue(input,model)}
+  enqueue(input:Brief,model:string){return this.queue({...input,speech:readSpeech(input.speech)},model)}
   private queue(input:Brief,model:string,sourceId?:string){
     const brief=readBrief(input);
     brief.voiceId??=this.voiceOptions()[0]?.id;
