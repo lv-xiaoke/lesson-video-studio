@@ -74,9 +74,50 @@ function Archive({g}:{g:number}){
     {seq(16).map(i=><Spark key={i} f={g+i*14} x={i*43%320} y={35+(i*7+Math.floor(g/4))%103} s={.38} c={C.paper}/>)}
   </g>
 }
+function Sky({g}:{g:number}){
+  return <g>
+    {seq(9).map(i=><g key={i}>{px(0,20*i,320,20,['#0b1730','#112047','#1a2656','#252e63','#3c3870','#69476e','#995c77','#c17875','#d68b6a'][i])}</g>)}
+    {seq(36).map(i=><Spark key={i} x={i*71%320} y={7+i*37%84} s={i%4?.32:.6} f={g+i*13} c={i%2?C.cream:C.ice}/>)}
+    <g transform={st(250,42+round(Math.sin(g*.025)*3))}>
+      {tile(-24,-24,48,48,'#956595',14)}{tile(-19,-24,39,37,'#e49799',11)}
+      <g transform="rotate(-18)">{px(-46,-2,92,5,C.cream)}{px(-36,3,74,2,C.brass)}</g>
+    </g>
+    {seq(24).map(i=><g key={i}>{px(i*15,103-(i*53%24),15,80,'#1c2444')}{px(i*15+1,115-(i*43%19),15,70,C.ink)}</g>)}
+    {[14,298].map((x,i)=><g key={i} transform={st(x,116)}>
+      {px(-4,-30,8,46,C.grey)}{px(-7,-19,14,5,C.cream)}<g transform={'rotate('+(i?29:-26)+')'}>
+        {tile(-13,-50,49,14,C.ink,3)}{px(-12,-48,46,9,C.metal)}{px(24,-52,12,17,C.lapis)}{px(32,-49,4,11,C.ice)}
+      </g></g>)}
+    <Bench y={135}/>
+  </g>
+}
+function Classroom({g}:{g:number}){
+  return <g>{px(0,0,320,180,'#815949')}{px(0,5,320,122,'#c79569')}
+    {tile(18,10,284,106,C.ink,4)}{px(20,12,280,101,C.gold)}{px(23,15,274,95,'#1a4a46')}
+    {seq(9).map(i=><g key={i}>{px(30,26+i*9,255,1,C.ice,.085)}</g>)}
+    <path d="M32 64V25M32 64H93 M38 55L52 37L66 49L88 29 M232 74L267 24L287 74Z" stroke={C.mint} opacity=".62" strokeWidth="1.3" fill="none"/>
+    {px(190,106,21,3,C.paper)}{px(218,102,23,7,C.brass)}
+    <Item kind="globe" g={g} x={21} y={117} s={1.3} angle={-18}/>
+    {px(0,0,320,180,C.ink,.16)}<Bench y={136}/>
+  </g>
+}
+function MachineRoom({g}:{g:number}){
+  return <g>{px(0,0,320,180,C.abyss)}
+    {seq(7).map(i=><g key={i} transform={st(46*i,5)}>
+      {tile(0,0,44,131,C.lake,3)}{px(2,2,40,125,C.navy)}
+      {seq(9).map(j=><g key={j} transform={st(3,5+j*13)}>
+        {px(0,0,38,11,C.edge)}{px(3,3,21,5,C.ink)}{px(26,3,3,3,(i+j+Math.floor(g/6))%5?C.teal:C.mint)}
+        {px(31,3,3,3,j%4?C.ice:C.yellow)}
+      </g>)}
+    </g>)}
+    {px(0,0,320,155,C.ink,.44)}<Bench y={134}/>
+  </g>
+}
 export function Background({frame}:{frame:Frame}){
   const {g,shot}=frame;
   switch(shot.place){
+    case 'sky':return <Sky g={g}/>;
+    case 'classroom':return <Classroom g={g}/>;
+    case 'server':return <MachineRoom g={g}/>;
     case 'garden':case 'city':return <Landscape g={g} city={shot.place==='city'}/>;
     case 'lab':return <><Wall g={g}/>{[27,285].map((x,i)=><g key={x}>
       <Gear x={x} y={62} g={g} r={25} c={C.teal}/><Gear x={x+(i?-20:20)} y={91} g={g} r={13} reverse/>

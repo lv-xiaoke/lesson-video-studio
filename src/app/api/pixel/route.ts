@@ -7,7 +7,8 @@ import {PixelStore} from '../../../server/pixel/store.ts';
 import {aiConfig} from '../../../server/providers/llm/deepseek.ts';
 import {readSpeech} from '../../../shared/local-speech.ts';
 import {checkedSpeechConfig} from '../../../server/providers/tts/index.ts';
-import {readBrief,type HomeInfo} from '../../../shared/pixel.ts';
+import {StudioStore} from '../../../server/studio/store.ts';
+import {type HomeInfo} from '../../../shared/pixel.ts';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -24,9 +25,9 @@ export async function GET(){
 }
 export async function POST(request:Request){
   try{
-    localMutation(request,4096);
+    localMutation(request,8192);
     if(request.headers.get('content-type')?.split(';')[0]!=='application/json')throw new Error('请提交 JSON 格式的创作要求');
-    const brief=readBrief(JSON.parse((await boundedBody(request,4096)).toString('utf8')));
+    const brief=new StudioStore(getStore()).brief(JSON.parse((await boundedBody(request,8192)).toString('utf8')));
     const {model,configured}=aiConfig();
     if(!configured)throw new Error('请先配置 DeepSeek 密钥并重启工作台');
     const speech=await checkedSpeechConfig(readSpeech(brief.speech).provider);

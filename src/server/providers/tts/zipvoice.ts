@@ -9,7 +9,8 @@ import { getStore } from '../../db/index.ts';
 import { splitLocalText, wavInfo, pcmWav, adjustSpeech } from '../../voices/audio.ts';
 
 export function localVoiceService() {
-  const path = managedPath('zipvoice/service.json');
+  // A separate verification workspace may reuse the running local engine without copying its token.
+  const path = process.env.ZIPVOICE_SERVICE_FILE || managedPath('zipvoice/service.json');
   if (!existsSync(path)) throw new Error('尚未安装本地模型，请先运行 ZipVoice 初始化脚本');
   const config = JSON.parse(readFileSync(path, 'utf8')) as { token: string; port: number };
   if (!config.token || !Number.isInteger(config.port) || config.port < 1024 || config.port > 65535) throw new Error('本地配音服务配置不正确');

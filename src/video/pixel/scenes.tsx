@@ -3,6 +3,8 @@ import {C,px,st,cam,spin,seq,part,ease,round,slide,bounce,knock,Housing,tile,Txt
 import {Actor,Item,Helper,type Frame} from './actors';
 import {Background} from './sets';
 import {Screen,Belt,Mug,Gear,DeskLamp} from './workshop';
+import {usesDiagram} from '../../shared/diagrams';
+import {DiagramFrame} from '../illustration/Frame';
 import {props,textWidth,type Film,type Shot,FPS} from '../../shared/pixel';
 
 const fit=(s:string,w:number,max=10)=>Math.min(max,w/Math.max(1,textWidth(s)));
@@ -260,6 +262,7 @@ const scenes={hook:Hook,chat:Chat,inspect:Inspect,store:Cabinet,route:Conveyor,c
 
 export function StoryFrame({frame,film,index}:{frame:Frame;film:Film;index:number}){
   const {g,f,shot:t}=frame;
+  if(usesDiagram(film,index))return <DiagramFrame film={film} index={index} f={f}/>;
   const Scene=scenes[t.scene];
   const u=ease(f,0,t.frames);
   const zoom=t.camera==='close'?1.063-.026*u:t.camera==='push'?1+.066*u:t.camera==='follow'?1.045:1;
@@ -302,6 +305,7 @@ function titleLines(title:string){
   return !split?[title]:[words.slice(0,split).join('').trim(),words.slice(split).join('').trim()].filter(Boolean);
 }
 export function Poster({film}:{film:Film}){
+  if(usesDiagram(film,0))return <DiagramFrame film={film} index={0} f={40} poster/>;
   const frame={shot:film.shots[0],g:60,f:40};
   const lines=titleLines(film.title);
   return <svg width="100%" height="100%" viewBox="0 0 320 180" shapeRendering="crispEdges" style={{display:'block'}}>

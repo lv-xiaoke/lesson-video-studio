@@ -8,6 +8,10 @@ import {locations,cast,storyFrame} from '@/shared/noodle';
 import {StageView} from '@/video/pixel/noodle/StageView';
 import {StoryFrame} from '@/video/pixel/scenes';
 import {StudioArt} from './StudioArt';
+import {artNames,sourceName,planFor,traitLabels,type Draft} from '@/shared/reference';
+import {fromSource,studio,poster,problem as errorText} from '../studio/api';
+import {ConfirmRemoval,Icon} from '../studio/ui';
+import '../studio/workbench.css';
 import ui from './pixel.module.css';
 
 const steps:{name:Phase;label:string}[]=[
@@ -27,6 +31,14 @@ function Still({film,index}:{film:Film;index:number}){
 
 export function Screening({id}:{id:string}){
   const [movie,setMovie]=useState<Detail>();
+  const [deleting,setDeleting]=useState(false);
+  async function reuse(kind:'reference'|'board'){
+    setWorking(true);setProblem('');
+    try{
+      if(kind==='reference')window.location.assign('/?ref='+(await fromSource(id,'movie')).id);
+      else window.location.assign('/?view=works&tab=draft&draft='+(await studio<Draft>('copyBoard',{id})).id);
+    }catch(e){setProblem(errorText(e));setWorking(false)}
+  }
   const [problem,setProblem]=useState('');
   const [attempt,setAttempt]=useState(0);
   const [redub,setRedub]=useState(false);
@@ -112,7 +124,7 @@ export function Screening({id}:{id:string}){
       window.location.assign('/pixel/'+data.id);
     }catch(e){setWorking(false);setProblem(e instanceof Error?e.message:'重制失败')}
   }
-  const allowPolish=!movie?.brief.story&&!movie?.sourceId&&movie?.board&&!movie.hasEdit&&(movie.phase==='cut'||!movie.brief.polish);
+  const allowPolish=!movie?.draftId&&!movie?.brief.story&&!movie?.sourceId&&movie?.board&&!movie.hasEdit&&(movie.phase==='cut'||!movie.brief.polish);
   async function resume(){
     setWorking(true);setProblem('');
     try{
@@ -150,7 +162,7 @@ export function Screening({id}:{id:string}){
   const selected=shots?.[at];
   return <div>
     <header className={'home-header '+ui.nav}>
-      <Link href="/" className="brand">知帧<span>像素放映室</span></Link>
+      <Link href="/" className="brand">知帧<span>短片放映室</span></Link>
       <Link href="/" className={ui.back}>← 返回工作台</Link>
     </header>
     <main className={ui.shell}>
@@ -166,7 +178,7 @@ export function Screening({id}:{id:string}){
           <div className={ui.actions}>
           {movie.versions&&movie.versions.length>1&&
             <label>版本<select aria-label="切换影片版本" value={id} onChange={e=>window.location.assign('/pixel/'+e.target.value)}>
-              {movie.versions.map((v,i)=><option key={v.id} value={v.id}>第 {i+1} 版 · {localModels[v.provider]}{v.status==='failed'?' · 已暂停':v.status==='succeeded'?'':' · 制作中'}</option>)}
+              {movie.versions.map((v,i)=><option key={v.id} value={v.id}>第 {v.version??i+1} 版 · {localModels[v.provider]}{v.status==='failed'?' · 已暂停':v.status==='succeeded'?'':' · 制作中'}</option>)}
             </select></label>}
           {ready&&<button className={ui.remake} disabled={working} aria-expanded={redub}
             onClick={()=>setRedub(v=>!v)}>重新配音</button>}
@@ -178,6 +190,14 @@ export function Screening({id}:{id:string}){
           </a>}
           </div>
         </div>
+        {(ready||failed)&&<div className="zzStudio film-operations">
+          <span>第 {movie.version??1} 版 · {movie.brief.story?'面馆短剧':artNames[planFor(movie.brief).style]}</span>
+          {ready&&<button className="link" disabled={working} onClick={()=>reuse('reference')}><Icon name="use"/>用这版做新片</button>}
+          {ready&&!movie.brief.story&&<button className="link" disabled={working} onClick={()=>reuse('board')}><Icon name="edit"/>复制分镜再改</button>}
+          <button className="link subtle danger-text" disabled={working} onClick={()=>setDeleting(true)}><Icon name="trash"/>删除第 {movie.version??1} 版</button>
+          {deleting&&<ConfirmRemoval item={{kind:'movie',id,title:movie.title,createdAt:movie.createdAt,others:(movie.versions?.length??1)-1,poster:ready?poster(id):undefined,seconds:movie.brief.seconds,version:movie.version}}
+            cancel={()=>setDeleting(false)} done={()=>window.location.assign('/?view=works&removed='+id)}/>}
+        </div>}
         {ready&&redub&&<section className={ui.redub} aria-label="重新配音">
           <div className={ui.redubHead}>
             <div><strong>重新配音</strong><span>沿用原分镜和「{movie.voiceName}」，仅在本机生成新版本，保留原片。</span></div>
@@ -189,7 +209,7 @@ export function Screening({id}:{id:string}){
         {!ready&&<section aria-label="制作进度" className={ui.progressBox}>
           <div className={ui.stepper}>
             {steps.map(({name,label},i)=><div key={name} className={i===phase?ui.now:i<phase?ui.past:''}>
-              <b>{i<phase?'✓':i+1}</b>{movie.sourceId&&name==='plan'?'复用分镜':label}
+              <b>{i<phase?'✓':i+1}</b>{(movie.sourceId||movie.draftId)&&name==='plan'?'复用分镜':label}
             </div>)}
           </div>
           <progress max={100} value={percent} aria-label="制作完成度"/>
@@ -197,7 +217,7 @@ export function Screening({id}:{id:string}){
           {failed?<div className={ui.retry}>
             <span>{allowPolish?'保留原分镜，授权按需精简一次，可能产生模型费用。':movie.hasEdit&&!movie.film?'已保存精简稿，继续制作将复用现有回复。':movie.board?'保留了已完成的分镜，继续制作会复用有效录音。':movie.hasReply?'导演回复已保存，可在修复问题后重新校验。若要更换选题，请返回工作台。':'本机没有可复用的分镜，重新生成可能再次产生模型费用。'}</span>
             <button className={ui.go} disabled={working} onClick={()=>void resume()}>{working?'正在提交…':allowPolish?'精简后继续':movie.board?'继续制作':movie.hasReply?'重新校验':'重新生成分镜'}</button>
-          </div>:<small>制作在本机后台运行。可离开页面，在首页「我的短片」里查看进度。</small>}
+          </div>:<small>制作在本机后台运行。可离开页面，在工作台「我的作品」里查看进度。</small>}
         </section>}
         <div className={ui.cinema}>
           <section aria-label="短片预览" className={ui.screen}>
@@ -208,7 +228,7 @@ export function Screening({id}:{id:string}){
                 onTimeUpdate={syncPlayer} onSeeked={syncPlayer} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)}
                 onError={()=>setVideoError(true)} aria-label={'播放 '+movie.title}/>:
                 film&&film.shots[at]?<Still film={film} index={at}/>:<StudioArt/>}
-              {!ready&&<span className={ui.badge}>{film?'静帧预览':'像素动画风格预览'}</span>}
+              {!ready&&<span className={ui.badge}>{film?'静帧预览':'正在准备画面'}</span>}
             </div>
 
             {ready&&<div className={ui.bar}>
@@ -279,8 +299,9 @@ export function Screening({id}:{id:string}){
         </div>}
         <section className={ui.record}>
           <div><b>创作要求</b><span>{movie.brief.prompt}</span></div>
-          <div><b>分镜导演</b><span>{movie.sourceId?'沿用原分镜 · 本地重制':(movie.brief.engine==='deerflow'?'DeerFlow · ':'')+movie.model}
-            {!movie.sourceId&&movie.usage&&' · '+(movie.usage.promptTokens+movie.usage.completionTokens).toLocaleString('zh-CN')+' tokens'}</span></div>
+          {movie.brief.reference&&<div><b>参考视频</b><span>《{sourceName(movie.brief.reference)}》 · {traitLabels(movie.brief.reference)}</span></div>}
+          <div><b>分镜导演</b><span>{movie.draftId?'已确认分镜 · 修订 '+movie.draftRevision:movie.sourceId?'沿用原分镜 · 本地重制':(movie.brief.engine==='deerflow'?'DeerFlow · ':'')+movie.model}
+            {!movie.sourceId&&!movie.draftId&&movie.usage&&' · '+(movie.usage.promptTokens+movie.usage.completionTokens).toLocaleString('zh-CN')+' tokens'}</span></div>
           <div><b>{movie.brief.story?'本地配音':'本地旁白'}</b><span>{speechLabel(movie.brief.speech??legacySpeech)} · {movie.voiceName}
             {report&&<> · {report.segments??report.voiceCount} 段 · {report.voiceCount} 条字幕</>}
             {report&&Math.abs(report.speed-(movie.brief.speech?.speed??1))>.001&&<> · 成片 {report.speed.toFixed(2)}×</>}</span></div>

@@ -20,7 +20,8 @@ export class ProjectStore {
       CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, version INTEGER NOT NULL, lesson TEXT NOT NULL, updated_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, version INTEGER NOT NULL, lesson TEXT NOT NULL, status TEXT NOT NULL, progress REAL NOT NULL, output TEXT, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS jobs_project ON jobs(project_id,created_at);
-      CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status,created_at);`);
+      CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status,created_at);
+      CREATE TABLE IF NOT EXISTS studio_trash(kind TEXT NOT NULL,id TEXT NOT NULL,deleted_at TEXT NOT NULL,summary TEXT NOT NULL,PRIMARY KEY(kind,id));`);
     this.db.exec('BEGIN IMMEDIATE');
     try {
       if (!this.db.prepare('PRAGMA table_info(jobs)').all().some(row => row.name === 'audio')) this.db.exec("ALTER TABLE jobs ADD COLUMN audio TEXT NOT NULL DEFAULT '[]'");
@@ -54,8 +55,8 @@ export class ProjectStore {
     this.db.prepare('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id, projectId, version, JSON.stringify(project.lesson), 'queued', 0, null, null, now, now, JSON.stringify(audio));
     return this.job(id)!;
   }
-  jobs(projectId: string): Job[] { return this.db.prepare('SELECT * FROM jobs WHERE project_id=? ORDER BY created_at DESC LIMIT 20').all(projectId).map(row => decodeJob(row)); }
-  job(id: string): Job | undefined { const row = this.db.prepare('SELECT * FROM jobs WHERE id=?').get(id); return row ? decodeJob(row) : undefined; }
+  jobs(projectId: string): Job[] { return this.db.prepare("SELECT * FROM jobs WHERE project_id=? AND NOT EXISTS(SELECT 1 FROM studio_trash t WHERE t.kind='export' AND t.id=jobs.id) ORDER BY created_at DESC LIMIT 20").all(projectId).map(row => decodeJob(row)); }
+  job(id: string): Job | undefined { const row = this.db.prepare("SELECT * FROM jobs WHERE id=? AND NOT EXISTS(SELECT 1 FROM studio_trash t WHERE t.kind='export' AND t.id=jobs.id)").get(id); return row ? decodeJob(row) : undefined; }
   claim(): Job | undefined {
     const row = this.db.prepare("UPDATE jobs SET status='running', updated_at=? WHERE id=(SELECT id FROM jobs WHERE status='queued' ORDER BY created_at LIMIT 1) AND status='queued' RETURNING *").get(new Date().toISOString());
     return row ? decodeJob(row) : undefined;

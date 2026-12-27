@@ -2,6 +2,7 @@ import {mkdirSync,existsSync,readFileSync,writeFileSync,renameSync} from 'node:f
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {FPS,readBoard,sameScript,sameSource,type Board,type Receipt,type Phase} from '../../shared/pixel.ts';
+import {artNames,planFor} from '../../shared/reference.ts';
 import type {SpeechJob} from '../../shared/narration.ts';
 import {localModel,legacySpeech,localModels,ZIPVOICE_MODEL,type LocalSpeech} from '../../shared/local-speech.ts';
 import {checkedSpeechConfig} from '../providers/tts/index.ts';
@@ -29,7 +30,7 @@ export function cachedBoard(value:unknown,job:Pick<Work,'brief'|'model'>):{board
   if(saved.model!==job.model||saved.engine!==job.brief.engine||
      !sameSource(saved.brief,job.brief))
     throw new Error('已保存的导演稿与创作要求不一致');
-  return {board:readBoard(saved.board,job.brief.seconds),usage:saved.usage};
+  return {board:readBoard(saved.board,job.brief.seconds,job.brief.reference?.pace),usage:saved.usage};
 }
 function take(path:string){
   try{
@@ -46,8 +47,9 @@ async function dub(job:Work,store:PixelStore,dir:string,line:string,index:number
   const path=join(dir,key+'.wav');
   const cached=take(path);
   if(cached)return cached;
-  if(job.sourceId){
-    const original=take(join(movieDir(job.sourceId),'takes',key+'.wav'));
+  const reusable=job.sourceId??(job.draftId?store.priorRender(job.draftId,job.id):undefined);
+  if(reusable){
+    const original=take(join(movieDir(reusable),'takes',key+'.wav'));
     if(original){
       writeFileSync(path+'.part',original);renameSync(path+'.part',path);
       return original;
@@ -78,12 +80,16 @@ export async function produce(job:Work,store:PixelStore){
   if(!health.configured)throw new Error(health.reason||'本地配音服务未启动');
   const {preflight,illustrate,finalize}=await import('./render.ts');
   await preflight();
-  if(job.sourceId){
+  if(job.draftId){
+    update('plan',.05,'读取已确认分镜，不请求导演模型');
+    const board=readBoard(store.lockedBoard(id),brief.seconds,brief.reference?.pace);
+    saveJson(plan,{brief,model,engine:brief.engine,board,usage:{promptTokens:0,completionTokens:0},draftId:job.draftId});
+  }else if(job.sourceId){
     update('plan',.05,'复用分镜与本机音色，不请求云端导演');
-    const parent=inspect(store.detail(job.sourceId));
+    const parent=inspect(store.remasterParent(job));
     if(parent.status!=='succeeded'||!parent.board||!sameScript(parent.brief,brief))
       throw new Error('原影片的分镜不可用，已停止本地重制');
-    saveJson(plan,{brief,model,engine:brief.engine,board:readBoard(parent.board,brief.seconds),
+    saveJson(plan,{brief,model,engine:brief.engine,board:readBoard(parent.board,brief.seconds,brief.reference?.pace),
       usage:{promptTokens:0,completionTokens:0},sourceId:parent.id});
   }else if(!existsSync(plan)){
     const receipt=join(dir,'reply.json');
@@ -101,9 +107,9 @@ export async function produce(job:Work,store:PixelStore){
   const reason=brief.story?null:editingReason(board,brief.seconds);
   const editPath=join(dir,'editor-reply.json');
   const corrected=join(dir,'edited.json');
-  if(!brief.story&&!job.sourceId&&existsSync(corrected)){
+  if(!brief.story&&!job.draftId&&!job.sourceId&&existsSync(corrected)){
     ({board,usage}=cachedBoard(JSON.parse(readFileSync(corrected,'utf8')),job));
-  }else if(!brief.story&&!job.sourceId&&(reason||existsSync(editPath))){
+  }else if(!brief.story&&!job.draftId&&!job.sourceId&&(reason||existsSync(editPath))){
     if(!brief.polish&&!existsSync(editPath))throw new Error(reason+'，可启用精简后继续');
     update('plan',.09,existsSync(editPath)?'正在检查已保存的精简稿':'正在精简解说，保留分镜并核对字数');
     const result=existsSync(editPath)?applyEdit(board,brief,model,JSON.parse(readFileSync(editPath,'utf8'))):
@@ -152,13 +158,18 @@ export async function produce(job:Work,store:PixelStore){
     brief.story?Math.max(1,Math.min(1.24,Math.ceil(total/13.95*1000)/1000)):chooseSpeed(total,brief.seconds);
   const pcm:Buffer[]=[];
   for(const wav of voices)pcm.push(wavInfo(await adjustSpeech(wav,speed)).pcm);
-  const film=parts?passageLayout(board,parts,pcm,brief.seconds,marks,speed):layout(board,pcm.map(buf=>buf.length/48000),brief.seconds);
+  const planForMovie=planFor(brief,board.shots.length);
+  const film=parts?passageLayout(board,parts,pcm,brief.seconds,marks,speed,brief.reference?.pace?planForMovie.frames:undefined):layout(board,pcm.map(buf=>buf.length/48000),brief.seconds);
+  if(!brief.story){
+    film.visual=planForMovie.style;
+    if(planForMovie.accent)film.accent=planForMovie.accent;
+  }
   if(brief.story)film.shots.forEach((s,i)=>{s.lip=lipSync(pcm[i])});
   saveJson(join(dir,'timeline.json'),film);
   writeFileSync(join(dir,'captions.srt'),asSrt(film.captions),'utf8');
   update('cut',.48,'混合对白、配乐和动作音效');
   writeFileSync(join(dir,'mix.s16le'),mix(film,pcm));
-  update('render',.50,'正在绘制像素场景与封面');
+  update('render',.50,'正在绘制'+artNames[planForMovie.style]+'与封面');
   let last=0;
   try{
     await illustrate(dir,film,p=>{
@@ -168,7 +179,7 @@ export async function produce(job:Work,store:PixelStore){
     });
   }catch(error){
     console.error('Pixel render',error instanceof Error?error.message.slice(0,650):'unknown');
-    throw new Error('像素动画渲染失败，请检查本机资源和渲染日志后继续');
+    throw new Error('动画渲染失败，请检查本机资源和渲染日志后继续');
   }
   update('check',.955,'合成音画，解码核验每一帧并生成分镜图');
   try{

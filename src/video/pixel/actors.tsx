@@ -34,6 +34,35 @@ export function Helper({x,y,g,s=1,happy=false,pick=false,talk=false}:XY&{
 }
 function symbol(kind:Icon,g:number){
   switch(kind){
+    case 'globe':return <>
+      {tile(-13,-13,26,26,C.ink,8)}{tile(-11,-11,22,22,'#428ac9',7)}
+      {path('M-10 -5h4v-4h6v3h4v4H0v4h-6v-3h-4ZM-4 4h9v4h-4v3h-5ZM7 -6h2v3h2v6H6Z',C.mint)}
+      {px(-6,-9,7,2,C.light,.62)}{px(-9,-6,3,2,C.light,.62)}{px(-7,6,14,3,C.navy,.24)}
+    </>;
+    case 'sun':return <>{seq(8).map(i=><g key={i} transform={spin(i*45+g*.42)}>{px(-1,-15,3,5,C.gold)}</g>)}
+      {tile(-9,-9,18,18,C.gold,5)}{tile(-7,-7,14,14,C.yellow,4)}{px(-5,-4,6,3,C.cream)}</>;
+    case 'cloud':return <>
+      {tile(-14,-5,28,15,C.ink,4)}{tile(-9,-10,16,12,C.ink,4)}
+      {tile(-12,-3,24,11,C.ice,3)}{tile(-7,-8,13,11,C.light,4)}{px(-9,-3,18,8,C.light)}
+    </>;
+    case 'drop':return <>{outline('M0-14L5-5H7V-2H9V6H7V9H4V11H-4V9H-7V6H-9V-2H-7V-5H-5Z','#4eabdc')}{px(-5,0,3,6,C.light)}{px(-3,-3,3,4,C.ice)}</>;
+    case 'battery':return <>
+      {tile(-13,-8,24,16,C.ink,2)}{px(11,-4,3,8,C.ink)}{px(-11,-6,20,12,C.light)}
+      {seq(3).map(i=><g key={i}>{px(-10+6*i,-5,5,10,i<1+Math.floor(g/13)%3?C.jade:C.metal)}</g>)}
+    </>;
+    case 'magnet':return <>
+      {outline('M-11-12H-3V3H3V-12H11V6H8V10H-8V6H-11Z',C.red)}{px(-10,-11,6,5,C.ice)}{px(4,-11,6,5,C.cream)}
+      {px(-9,-5,2,9,C.pink)}
+    </>;
+    case 'rack':return <>{seq(3).map(i=><g key={i} transform={st(0,-9+i*8)}>
+      {tile(-13,-4,26,9,C.ink,2)}{px(-11,-2,22,5,C.metal)}{px(-9,-1,9,2,C.navy)}
+      {px(5,-1,3,2,i===Math.floor(g/7)%3?C.yellow:C.mint)}
+    </g>)}</>;
+    case 'lens':return <>
+      <g transform={spin(-43)}>{px(-3,3,7,16,C.ink)}{px(-1,5,3,12,C.gold)}</g>
+      {tile(-12,-13,20,20,C.ink,5)}{tile(-10,-11,16,16,C.ice,4)}{tile(-8,-9,12,12,C.teal,4)}
+      {px(-6,-7,5,2,C.light)}{px(-7,-5,2,4,C.light)}
+    </>;
     case 'robot':return <Helper x={0} y={-2} s={.53} g={g}/>;
     case 'book':return <>{tile(-12,-10,24,21,C.ink,2)}{px(-10,-9,20,18,C.red)}{px(-8,-8,15,12,'#a74749')}
       {px(-8,5,18,3,C.cream)}{px(-8,-10,2,15,C.gold)}{px(-3,-6,9,6,C.yellow)}{px(-2,-4,6,1,C.darkRed)}</>;

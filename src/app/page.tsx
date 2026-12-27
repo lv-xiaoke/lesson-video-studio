@@ -1,2 +1,2 @@
-import { ProjectList } from '@/features/projects/ProjectList';
-export default function Home() { return <ProjectList />; }
+import { QuickStudio } from '@/features/pixel/QuickStudio';
+export default function Home() { return <QuickStudio />; }

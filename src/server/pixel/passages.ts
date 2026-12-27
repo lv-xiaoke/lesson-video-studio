@@ -111,13 +111,27 @@ export function fitSpeed(total:number,seconds:Seconds,speed:number,story:boolean
   return Math.min(1.35,Math.max(.84,Math.ceil(fitted*1000)/1000));
 }
 
-export function passageLayout(board:Board,parts:Passage[],pcm:Buffer[],seconds:Seconds,marks:SpeechMarks[],speed:number):Film {
+export function passageLayout(board:Board,parts:Passage[],pcm:Buffer[],seconds:Seconds,marks:SpeechMarks[],speed:number,targetFrames?:number[]):Film {
   if(!parts.length || pcm.length!==parts.length || seconds===20) throw new Error('旁白段数与分镜不符');
   const frames=seconds*FPS;
   const durations=pcm.map(p=>Math.ceil(p.length*FPS/48000));
   const slack=frames-durations.reduce((a,b)=>a+b,0);
   if(slack<parts.length*2 || slack>frames*.40) throw new Error('旁白无法自然匹配目标时长，请调整文案或语速');
   const weights=[.35,...parts.map((p,i)=>i===parts.length-1?1.65:/[？?！!][”’」』]*$/.test(p.text)?1.35:terminal.test(p.text)?1:.55)];
+  if(targetFrames){
+    if(targetFrames.length!==board.shots.length||targetFrames.some(f=>!Number.isInteger(f)||f<1)||targetFrames.reduce((a,b)=>a+b,0)!==frames)
+      throw new Error('参考节奏与目标时长不一致');
+    // Never cut speech for a visual beat. Only distribute available silence, including half-pauses at a cut.
+    let cursor=0;
+    for(let i=0;i<parts.length;i++){
+      const last=parts[i].cues.at(-1)!.shot;
+      const limit=targetFrames.slice(0,last+1).reduce((a,b)=>a+b,0);
+      const more=parts[i+1]?.cues[0]?.shot===last;
+      const room=more?0:Math.max(0,limit-cursor-durations[i]);
+      weights[i+1]=weights[i+1]*.28+Math.min(room,60)/8;
+      cursor+=durations[i]+room;
+    }
+  }
   const sum=weights.reduce((a,b)=>a+b,0);
   let carry=0;
   function gap(i:number) {

@@ -15,8 +15,8 @@ export async function GET(_request:Request,{params}:Context){
     const store=new PixelStore(getStore());
     const movie=store.detail(id);
     const versions=store.list().filter(m=>sameScript(m.brief,movie.brief))
-      .map(v=>({id:v.id,status:v.status,provider:(v.brief.speech??legacySpeech).provider})).reverse();
-    return Response.json({...inspect(movie),versions},{headers:{'Cache-Control':'private, no-store'}});
+      .map(v=>({id:v.id,version:v.version,status:v.status,provider:(v.brief.speech??legacySpeech).provider})).reverse();
+    return Response.json({...inspect(movie),version:versions.find(v=>v.id===id)?.version,versions},{headers:{'Cache-Control':'private, no-store'}});
   }catch(err){return errorResponse(err)}
 }
 export async function POST(req:Request,{params}:Context){
