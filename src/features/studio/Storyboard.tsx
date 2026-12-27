@@ -2,6 +2,7 @@
 import {useState,useMemo,useRef,useEffect,type Dispatch,type SetStateAction} from 'react';
 import {sceneNames,places,props,cameras,moods,actions,FPS,clock,type Board,type Brief,type HomeInfo,type Film,type Shot,type Movie} from '@/shared/pixel';
 import {artNames,sourceName,storyNames,planFor,traitLabels,type Draft,type Art} from '@/shared/reference';
+import {demonstrationLabel} from '@/shared/demonstration';
 import {graphicNames,inferGraphic,type Graphic} from '@/shared/diagrams';
 import {examples,offlineBoard,previewFilm} from '@/shared/storyboard';
 import {defaultSpeech,localModels} from '@/shared/local-speech';
@@ -20,9 +21,11 @@ function Animatic({film,position,update,wide,expand}:{film:Film;position:number;
   const last=film.frames-1;
   const index=Math.max(0,film.shots.findLastIndex(s=>s.from<=g));
   const shot=film.shots[index];
-  // The exact in-point can be a wipe. Show a readable still when paused at a cut,
+  // At a cut preview the worked result (or skip the opening wipe),
   // keeping the real cursor so playback always starts from the selected position.
-  const f=!playing&&g===shot.from?Math.min(18,Math.floor(shot.frames*.32)):g-shot.from;
+  const demo=film.demonstrations?.[index];
+  const still=demo?Math.max(0,shot.frames-5):Math.min(18,Math.floor(shot.frames*.32));
+  const f=!playing&&g===shot.from?still:g-shot.from;
   function jump(to:number){
     const value=Math.min(last,Math.max(0,to));
     frame(value);cursor.current=value;
@@ -66,7 +69,8 @@ function saveText(film:Film,brief:Brief){
   const description=[film.title,film.summary,brief.seconds+' 秒 · '+film.shots.length+' 镜 · '+artNames[plan.style]+' · '+storyNames[plan.structure],
     ref?'参考《'+sourceName(ref)+'》的'+traitLabels(ref):'独立创作','以下为预览时间，成片会按实际口播调整。'];
   for(const [i,s] of film.shots.entries()){
-    const art=plan.style==='pixel'&&!s.graphic?[places[s.place as keyof typeof places],cameras[s.camera],props[s.prop],actions[s.action]].join(' · '):graphicNames[inferGraphic(s,film.title)];
+    const demo=film.demonstrations?.[i];
+    const art=demo?demonstrationLabel(demo):plan.style==='pixel'&&!s.graphic?[places[s.place as keyof typeof places],cameras[s.camera],props[s.prop],actions[s.action]].join(' · '):graphicNames[inferGraphic(s,film.title)];
     description.push('',pad(i+1)+'  '+clock(s.from/FPS)+'  '+seconds(s.frames)+'  '+s.title+'  /  '+sceneNames[s.scene],
       art+'  /  '+s.left+'  /  '+s.right,s.lines.join('')||'（待填写）');
   }
@@ -115,6 +119,7 @@ export function Storyboard({session,home,close,saved,write}:{
   const long=lengths.findIndex(n=>n>46);
   const budget=[Math.ceil(brief.seconds*2.09),Math.floor(brief.seconds*4.47)];
   const notice=blanks?'还有 '+blanks+' 镜待写讲稿':long>=0?'第 '+(long+1)+' 镜较长，建议缩短':count<budget[0]||count>budget[1]?'建议调整到 '+budget.join('～')+' 字':'可核对后制作';
+  const demo=film.demonstrations?.[position];
   const textName=(pixel?'像素场景':'自动 · '+graphicNames[inferGraphic({...s,graphic:undefined},board.title)]);
   const custom=!draft&&!examples.includes(brief.prompt);
   const overflow=custom&&brief.prompt.split(/\r?\n/).filter(x=>x.trim()).length>board.shots.length+1;
@@ -178,8 +183,12 @@ export function Storyboard({session,home,close,saved,write}:{
             <label>讲稿<textarea aria-label={'第 '+(position+1)+' 镜讲稿'} rows={2} disabled={busy} maxLength={88} placeholder="写下这一镜会说的话" value={s.lines.join('')} onChange={e=>change({lines:[e.target.value]})}/></label>
             <div className="script-length"><span>{lengths[position]} / 46 字</span><span>全片约 {count} 字 · {notice}</span></div>
           </>:tab==='draw'?<>
-            <label>画面类型<Select label="画面类型" value={s.graphic||''} entries={{'':textName,...graphicNames}} change={v=>change({graphic:v as Graphic||undefined})}/></label>
-            <ShotFields index={position} last={board.shots.length-1} shot={s} pixel={pixel} change={change}/>
+            <label>画面类型<Select label="画面类型" value={demo?'auto':s.graphic||(s.manualVisual?'':'auto')}
+              entries={{auto:'按讲稿演示','':textName,...graphicNames}}
+              change={v=>change(v==='auto'?{manualVisual:undefined,graphic:undefined}:{manualVisual:true,graphic:v as Graphic||undefined})}/></label>
+            {demo?<p className="hint">随口播演示 · {demonstrationLabel(demo)}。修改讲稿会同步更新画面。选其他画面类型可手动指定。</p>:
+              !s.manualVisual&&!s.graphic&&<p className="hint">本镜使用{textName}。口播有明确的数量变化、页码核对、传递或步骤时可自动演示。</p>}
+            <ShotFields index={position} last={board.shots.length-1} shot={s} pixel={pixel&&!demo} change={change}/>
           </>:<>
             <label>片名<input type="text" value={board.title} maxLength={36} onChange={e=>{changed();setBoard({...board,title:e.target.value})}}/></label>
             <label>梗概<textarea rows={2} value={board.summary} maxLength={150} onChange={e=>{changed();setBoard({...board,summary:e.target.value})}}/></label>

@@ -2,6 +2,7 @@ import {readSpeech,type LocalProvider,type LocalSpeech} from './local-speech.ts'
 import {readNoodles,type Stage} from './noodle.ts';
 import {readSnapshot,readArt,standardCount,planFor,type Snapshot,type Art,type Rhythm} from './reference.ts';
 import {graphicNames,type Graphic} from './diagrams.ts';
+import type {Demonstration} from './demonstration.ts';
 export const FPS = 30;
 export const durations = [30, 45, 60, 75, 90] as const;
 export type Seconds = (typeof durations)[number] | 20;
@@ -25,13 +26,13 @@ export const cameras = {wide:'全景',push:'推进',close:'近景',follow:'跟�
 export type Shot = {
   scene:keyof typeof sceneNames; camera:keyof typeof cameras; place:keyof typeof places|Stage['set'];
   action:keyof typeof actions; mood:keyof typeof moods; prop:keyof typeof props;
-  title:string; left:string; right:string; graphic?:Graphic; lines:[string,string]|[string]; stage?:Stage;
+  title:string; left:string; right:string; graphic?:Graphic; manualVisual?:true; lines:[string,string]|[string]; stage?:Stage;
 };
 export type Brief = {prompt:string;seconds:Seconds;engine:Engine;voiceId?:string;polish?:boolean;speech?:LocalSpeech;story?:'noodle';reference?:Snapshot;visual?:Art};
 export type Board = {title:string;summary:string;shots:Shot[]};
 export type Beat = Shot & {from:number;frames:number;first:number;second:number;hit:number;reveal:number;lip?:number[]};
 export type Subtitle = {text:string;startMs:number;endMs:number;timestampMs:null;confidence:null};
-export type Film = {title:string;summary:string;frames:number;shots:Beat[];captions:Subtitle[];speechStarts?:number[];visual?:Art;accent?:string};
+export type Film = {title:string;summary:string;frames:number;shots:Beat[];captions:Subtitle[];demonstrations?:(Demonstration|null)[];speechStarts?:number[];visual?:Art;accent?:string};
 export type Phase = 'queued'|'plan'|'voice'|'cut'|'render'|'check'|'ready';
 export type Status = 'queued'|'running'|'succeeded'|'failed';
 export type Receipt = {promptTokens:number;completionTokens:number};
@@ -111,7 +112,8 @@ export function readBoard(input:unknown,seconds:Seconds,pace?:Rhythm):Board {
   if(!Array.isArray(b.shots)||b.shots.length<target-tolerance||b.shots.length>target+tolerance)
     throw new Error('分镜数量不适合目标时长，已停在写稿阶段');
   const shots=b.shots.map((raw,i):Shot=>{
-    const s=record(raw,['title','scene','place','camera','prop','action','mood','left','right','lines','graphic']);
+    const s=record(raw,['title','scene','place','camera','prop','action','mood','left','right','lines','graphic','manualVisual']);
+    if(s.manualVisual!==undefined&&s.manualVisual!==true)throw new Error('画面模式无效');
     if(!Array.isArray(s.lines)||(s.lines.length!==1&&s.lines.length!==2))throw new Error('第 '+(i+1)+' 镜需要一段口播或两条连读字幕');
     const whole=s.lines.length===1;
     const lines=s.lines.map(l=>captionWords(l,i+1,whole)) as Shot['lines'];
@@ -119,6 +121,7 @@ export function readBoard(input:unknown,seconds:Seconds,pace?:Rhythm):Board {
     return {scene:choice(s.scene,sceneNames,'场景'),place:choice(s.place,places,'布景'),
       camera:choice(s.camera,cameras,'景别'),mood:choice(s.mood,moods,'表情'),
       action:choice(s.action,actions,'动作'),prop:choice(s.prop,props,'道具'),
+      ...(s.manualVisual?{manualVisual:true as const}:{}),
       ...(s.graphic===undefined?{}:{graphic:choice(s.graphic,graphicNames,'图解')}),
       title:words(s.title,16,'镜头标题'),left:words(s.left,11,'第一画面短语'),right:words(s.right,11,'第二画面短语'),lines};
   });

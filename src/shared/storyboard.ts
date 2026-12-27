@@ -1,3 +1,4 @@
+import {planDemonstrations} from './demonstration.ts';
 import {FPS,textWidth,readBoard,type Film,type Shot,type Board,type Brief} from './pixel.ts';
 import {planFor,type Structure} from './reference.ts';
 export const examples=['为什么网页第二次打开会更快？','为什么天黑了，路灯就会自己亮？','AI 助手怎么记住我的偏好？','二分查找为什么这么快？'];
@@ -172,5 +173,7 @@ export function previewFilm(board:Board,brief:Brief):Film{
     const shot={...s,from,frames:span,first:2,second,hit:Math.max(6,Math.round(span*.26)),reveal:Math.round(span*.73)};
     from+=span;return shot;
   });
-  return {title:board.title,summary:board.summary,frames:from,shots,captions,visual:style,accent};
+  const film:Film={title:board.title,summary:board.summary,frames:from,shots,captions,visual:style,accent};
+  film.demonstrations=planDemonstrations(film);
+  return film;
 }

@@ -1,6 +1,7 @@
 import {mkdirSync,existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {planDemonstrations,type CueTiming} from '../../shared/demonstration.ts';
 import {FPS,readBoard,sameScript,sameSource,type Board,type Receipt,type Phase} from '../../shared/pixel.ts';
 import {artNames,planFor} from '../../shared/reference.ts';
 import type {SpeechJob} from '../../shared/narration.ts';
@@ -159,9 +160,11 @@ export async function produce(job:Work,store:PixelStore){
   const pcm:Buffer[]=[];
   for(const wav of voices)pcm.push(wavInfo(await adjustSpeech(wav,speed)).pcm);
   const planForMovie=planFor(brief,board.shots.length);
-  const film=parts?passageLayout(board,parts,pcm,brief.seconds,marks,speed,brief.reference?.pace?planForMovie.frames:undefined):layout(board,pcm.map(buf=>buf.length/48000),brief.seconds);
+  const timing:CueTiming=new Map();
+  const film=parts?passageLayout(board,parts,pcm,brief.seconds,marks,speed,brief.reference?.pace?planForMovie.frames:undefined,timing):layout(board,pcm.map(buf=>buf.length/48000),brief.seconds);
   if(!brief.story){
     film.visual=planForMovie.style;
+    film.demonstrations=planDemonstrations(film,timing);
     if(planForMovie.accent)film.accent=planForMovie.accent;
   }
   if(brief.story)film.shots.forEach((s,i)=>{s.lip=lipSync(pcm[i])});

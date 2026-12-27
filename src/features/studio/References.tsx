@@ -113,7 +113,7 @@ function Timeline({r}:{r:ReadyReference}){
     </details>
   </div>
 }
-export function InspectReference({r,close,save,remove}:{r:ReadyReference;close:()=>void;save:(item:ReadyReference,use:boolean)=>void;remove:(item:Removal)=>void}){
+export function InspectReference({r,close,save,remove,retry}:{retry:()=>void;r:ReadyReference;close:()=>void;save:(item:ReadyReference,use:boolean)=>void;remove:(item:Removal)=>void}){
   const [title,setTitle]=useState(r.title),[style,setStyle]=useState<Art>(r.profile.style);
   const [structure,setStructure]=useState<Structure>(r.profile.structure);
   const [count,setCount]=useState(String(r.profile.starts.length)),[accent,setAccent]=useState(r.profile.accent);
@@ -152,6 +152,8 @@ export function InspectReference({r,close,save,remove}:{r:ReadyReference;close:(
       <p>{artNotes[style]}</p>
       {style!=='pixel'&&style!=='ink'&&<div><b>强调色</b><input type="color" aria-label="参考强调色" value={accent||'#5caac5'} onChange={e=>setAccent(e.target.value)}/></div>}
     </div></div>
+    {r.origin!=='movie'&&<div className="inspect-title"><span className="hint">{dirty?'请先保存修改再重新分析。':'重新分析会保留手动校正，已有分镜和成片不变。'}</span>
+      <button className="outline" disabled={busy||dirty} onClick={retry}>重新分析</button></div>}
     {issue&&<p className="error" role="alert">{issue}</p>}
   </Modal>
 }

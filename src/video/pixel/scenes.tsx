@@ -2,6 +2,7 @@ import React from 'react';
 import {C,px,st,cam,spin,seq,part,ease,round,slide,bounce,knock,Housing,tile,Txt,Thought,Burst,Bits,Spark,Lamp,Pup} from './art';
 import {Actor,Item,Helper,type Frame} from './actors';
 import {Background} from './sets';
+import {NarratedScene,PagePoster} from './NarratedScene';
 import {Screen,Belt,Mug,Gear,DeskLamp} from './workshop';
 import {usesDiagram} from '../../shared/diagrams';
 import {DiagramFrame} from '../illustration/Frame';
@@ -262,7 +263,8 @@ const scenes={hook:Hook,chat:Chat,inspect:Inspect,store:Cabinet,route:Conveyor,c
 
 export function StoryFrame({frame,film,index}:{frame:Frame;film:Film;index:number}){
   const {g,f,shot:t}=frame;
-  if(usesDiagram(film,index))return <DiagramFrame film={film} index={index} f={f}/>;
+  const demo=(!film.visual||film.visual==='pixel')?film.demonstrations?.[index]:null;
+  if(!demo&&usesDiagram(film,index))return <DiagramFrame film={film} index={index} f={f}/>;
   const Scene=scenes[t.scene];
   const u=ease(f,0,t.frames);
   const zoom=t.camera==='close'?1.063-.026*u:t.camera==='push'?1+.066*u:t.camera==='follow'?1.045:1;
@@ -274,10 +276,10 @@ export function StoryFrame({frame,film,index}:{frame:Frame;film:Film;index:numbe
   const sz=fit(text,281,10.8),w=round(sz*textWidth(text)+17);
   const curtain=ease(f,-2,7);
   return <svg width="100%" height="100%" viewBox="0 0 320 180" shapeRendering="crispEdges" style={{display:'block',background:C.ink}}>
-    <g transform={cam(160,80,zoom,pan)}>
+    {demo?<NarratedScene demo={demo} frame={frame} title={index?frame.shot.title:film.title}/>:<g transform={cam(160,80,zoom,pan)}>
       <Background frame={frame}/>
       <Scene frame={frame} title={film.title}/>
-    </g>
+    </g>}
     {px(0,147,320,33,C.ink,.36)}
     {show&&<g transform={st(160,160)}>
       {tile(-w/2,-11,w,22,C.abyss,3,.91)}
@@ -288,7 +290,7 @@ export function StoryFrame({frame,film,index}:{frame:Frame;film:Film;index:numbe
       const filled=round(part(g,s.from,s.from+s.frames)*width);
       return <g key={i}>{px(x,175,width,2,C.light,.23)}{px(x,175,filled,2,i===index?C.yellow:C.mint)}</g>
     })}
-    {index>0&&curtain<1&&seq(6).map(i=><g key={i}>{px(0,30*i,round(320*(1-curtain)**(3+i*.45)),30,i%2?C.teal:C.navy,.73)}</g>)}
+    {!demo&&index>0&&curtain<1&&seq(6).map(i=><g key={i}>{px(0,30*i,round(320*(1-curtain)**(3+i*.45)),30,i%2?C.teal:C.navy,.73)}</g>)}
   </svg>
 }
 function titleLines(title:string){
@@ -305,6 +307,8 @@ function titleLines(title:string){
   return !split?[title]:[words.slice(0,split).join('').trim(),words.slice(split).join('').trim()].filter(Boolean);
 }
 export function Poster({film}:{film:Film}){
+  const demo=film.demonstrations?.[0];
+  if((!film.visual||film.visual==='pixel')&&demo&&(demo.kind==='pages'||demo.kind==='reverse'))return <PagePoster title={film.title} page={demo}/>;
   if(usesDiagram(film,0))return <DiagramFrame film={film} index={0} f={40} poster/>;
   const frame={shot:film.shots[0],g:60,f:40};
   const lines=titleLines(film.title);

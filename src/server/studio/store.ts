@@ -127,7 +127,20 @@ export class StudioStore {
   completeReference(id:string,analysis:Analysis){
     const ref=this.reference(id);
     if(ref.status!=='running')throw new ConflictError('参考片没有在分析');
-    return this.update(refTable,ref,{analysis,profile:ref.customized&&ref.profile?ref.profile:analysis.detected,status:'ready',progress:1,message:'已在本机分析'});
+    const original=ref.analysis?.detected,saved=ref.profile,next=analysis.detected;
+    const profile={...next};
+    // Carry over only the user's corrections. A tone colour adjustment must not freeze
+    // an older detector's guesses about the style, speaking structure or cut times.
+    if(ref.customized&&original&&saved){
+      if(saved.style!==original.style)profile.style=saved.style;
+      if(saved.structure!==original.structure)profile.structure=saved.structure;
+      if(saved.accent!==original.accent)profile.accent=saved.accent;
+      if(saved.starts.length!==original.starts.length&&saved.starts.length!==next.starts.length){
+        profile.starts=retime(next,saved.starts.length).starts;
+      }
+    }
+    const customized=profile.style!==next.style||profile.structure!==next.structure||profile.accent!==next.accent||profile.starts.length!==next.starts.length;
+    return this.update(refTable,ref,{analysis,profile,customized,status:'ready',progress:1,message:'已在本机分析'});
   }
   failReference(id:string,message:string){
     const ref=this.reference(id);

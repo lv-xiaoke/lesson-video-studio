@@ -1,3 +1,5 @@
+import {searchExample} from '../../shared/demonstration';
+import {DiagramDemo,demoNames} from './DiagramDemo';
 import React,{useId} from 'react';
 import {interpolate} from 'remotion';
 import {FPS,textWidth,type Film} from '../../shared/pixel';
@@ -69,7 +71,8 @@ export function DiagramFrame({film,index,f,poster=false}:{film:Film;index:number
   const title=hero?film.title:shot.title;
   const rows=titleParts(title);
   const size=Math.min(hero?70:64,...rows.map(row=>fit(row,414,84)));
-  const kind=inferGraphic(shot,film.title);
+  const kind=inferGraphic(shot,film.title),demo=film.demonstrations?.[index];
+  const tag=demo?demoNames[demo.kind]:graphicNames[kind];
   const subtitle=film.captions.find(s=>s.startMs<=1000*g/FPS&&s.endMs>1000*g/FPS)?.text;
   const name=style==='pixel'?'像素实验室':artNames[style];
   const mid=style==='ink'?96:76;
@@ -77,7 +80,7 @@ export function DiagramFrame({film,index,f,poster=false}:{film:Film;index:number
   const scale=(style==='lesson'?.91:.953)*(1+(shot.camera==='push'?u*.035:shot.camera==='close'?.045:0));
   const num=(n:number)=>String(n).padStart(2,'0');
   const stroke=c.mono?3:2;
-  return <svg viewBox="0 0 1280 720" width="100%" height="100%" role="img" aria-label={title+' · '+graphicNames[kind]}
+  return <svg viewBox="0 0 1280 720" width="100%" height="100%" role="img" aria-label={title+' · '+tag}
     style={{display:'block',fontFamily:c.mono?'"KaiTi","STKaiti","Microsoft YaHei",sans-serif':'"Microsoft YaHei","PingFang SC",sans-serif'}}
     shapeRendering={style==='pixel'?'crispEdges':'geometricPrecision'}>
     <Backdrop style={style} c={c} id={id} t={t}/>
@@ -90,7 +93,7 @@ export function DiagramFrame({film,index,f,poster=false}:{film:Film;index:number
     <path d={'M'+mid+' 91H1205'} fill="none" stroke={c.muted} strokeWidth={1.6} opacity=".34"/>
     <g transform={'translate('+(mid+12*(1-fade))+' 0)'} opacity={.55+fade*.45}>
       <path d={c.mono?'M0 172q33 -6 74 -1m-73 6l79 -2':'M0 171h62'} stroke={c.accent} fill="none" strokeWidth={c.mono?3:6} strokeLinecap="round"/>
-      <text x="88" y="179" fontSize="24" fontWeight="700" fill={c.accent}>{graphicNames[kind]}</text>
+      <text x="88" y="179" fontSize="24" fontWeight="700" fill={c.accent}>{tag}</text>
       {rows.map((row,i)=><text key={i} y={317+size*.35+(i-(rows.length-1)*.5)*size*1.29}
         fontSize={size} fontWeight={800} fill={i===rows.length-1&&i>0?c.accent:c.ink}>{row}</text>)}
       {[shot.left,shot.right].map((label,i)=>{
@@ -106,7 +109,9 @@ export function DiagramFrame({film,index,f,poster=false}:{film:Film;index:number
     <g transform={'translate('+x+' '+(y+(1-fade)*17)+') scale('+scale+') translate(-360 -200)'} opacity={.33+.67*fade}>
       <defs><clipPath id={id+'-draw'}><rect x={-34} y={-54} width={798*(c.mono&&!poster?Math.min(1,.16+u*3.3):1)} height={510}/></clipPath></defs>
       <g clipPath={'url(#'+id+'-draw)'}>
-        <Illustration c={c} kind={kind} u={u} phase={phase} t={t} index={index} id={id} words={shot.lines.join('')}/>
+        {demo?<DiagramDemo d={demo} c={c} f={poster?shot.frames+24:f}/>:
+          <Illustration c={c} kind={kind} u={u} phase={phase} t={t} index={index} id={id} words={shot.lines.join('')} labels={[shot.left,shot.right]}
+            search={kind==='lookup'?searchExample(film,index):undefined}/>}
       </g>
     </g>
     {!poster&&subtitle&&<g>

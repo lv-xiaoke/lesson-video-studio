@@ -134,7 +134,7 @@ export function QuickStudio(){
         void refresh();
       }} works={()=>setPanel({type:'pick',fromWorks:true})}/>}
       {panel?.type==='pick'&&<Shelf {...data} act={act} page="pick" fromWorks={panel.fromWorks} close={close} go={navigate}/>}
-      {panel?.type==='inspect'&&(ready(inspect)?<InspectReference r={inspect} close={close} remove={setRemove}
+      {panel?.type==='inspect'&&(ready(inspect)?<InspectReference r={inspect} close={close} remove={setRemove} retry={()=>{close();act.retry(inspect.id)}}
         save={(r,use)=>{if(use)applyReference(r);else{updateRef(r);close();if(r.revision!==inspect.revision)notify('参考片已更新')}}}/>:
         <Modal title="参考片暂不可用" close={close}>请返回参考库检查状态。</Modal>)}
       {panel?.type==='settings'&&<Options {...common} close={close}/>}

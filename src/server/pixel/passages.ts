@@ -1,4 +1,5 @@
 import { FPS, textWidth, type Board, type Film, type Subtitle, type Shot, type Seconds } from '../../shared/pixel.ts';
+import type {CueTiming} from '../../shared/demonstration.ts';
 import type { SpeechMarks } from '../voices/transcribe.ts';
 import { spokenText } from './sound.ts';
 
@@ -100,7 +101,7 @@ function cueOffsets(part:Passage,pcm:Buffer,marks:SpeechMarks[],index:number,spe
     }
     offsets.push(cut);
   }
-  return [...offsets,frames];
+  return {times:[...offsets,frames],map,units};
 }
 
 export function fitSpeed(total:number,seconds:Seconds,speed:number,story:boolean) {
@@ -111,7 +112,7 @@ export function fitSpeed(total:number,seconds:Seconds,speed:number,story:boolean
   return Math.min(1.35,Math.max(.84,Math.ceil(fitted*1000)/1000));
 }
 
-export function passageLayout(board:Board,parts:Passage[],pcm:Buffer[],seconds:Seconds,marks:SpeechMarks[],speed:number,targetFrames?:number[]):Film {
+export function passageLayout(board:Board,parts:Passage[],pcm:Buffer[],seconds:Seconds,marks:SpeechMarks[],speed:number,targetFrames?:number[],timing?:CueTiming):Film {
   if(!parts.length || pcm.length!==parts.length || seconds===20) throw new Error('旁白段数与分镜不符');
   const frames=seconds*FPS;
   const durations=pcm.map(p=>Math.ceil(p.length*FPS/48000));
@@ -144,13 +145,23 @@ export function passageLayout(board:Board,parts:Passage[],pcm:Buffer[],seconds:S
   let cursor=gap(0);
   for(const [i,p] of parts.entries()) {
     speechStarts.push(cursor);
-    const times=cueOffsets(p,pcm[i],marks,i,speed);
+    const {times,map,units}=cueOffsets(p,pcm[i],marks,i,speed);
     const pause=gap(i+1);
     for(const [j,c] of p.cues.entries()) {
       const start=cursor+times[j],end=cursor+times[j+1];
       beats[c.shot].push({start,end});
       const linger=j===p.cues.length-1?Math.min(3,Math.floor(pause/2)):0;
-      captions.push({text:c.text.trim().replace(/[。.]$/u,''),startMs:ms(start),endMs:ms(end+linger),timestampMs:null,confidence:null});
+      const caption={text:c.text.trim().replace(/[。.]$/u,''),startMs:ms(start),endMs:ms(end+linger),timestampMs:null,confidence:null};
+      captions.push(caption);
+      if(timing&&map.size){
+        const base=units.slice(0,j).reduce((sum,n)=>sum+n,0),origin=cursor;
+        timing.set(caption,prefix=>{
+          const t=map.get(base+Array.from(compact(prefix)).length);
+          if(t===undefined)return;
+          const absolute=origin+Math.round(t*FPS/speed);
+          return absolute>=start&&absolute<end?absolute:undefined;
+        });
+      }
     }
     cursor+=durations[i]+pause;
   }

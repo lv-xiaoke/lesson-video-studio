@@ -531,7 +531,10 @@ test('continuous takes preserve words, cross unfinished cuts and keep the subtit
   }
   const pcm=parts.map((_,i)=>Buffer.alloc((i?5:8)*48000));
   const words=Array.from(parts[0].text.replace(/[，。]/g,''));
-  const film=passageLayout(board,parts,pcm,45,[words.map((ch,i)=>[ch,i<4?i*.24:1.8+(i-4)*.22])],1);
+  const timing:import('../src/shared/demonstration.ts').CueTiming=new Map();
+  const film=passageLayout(board,parts,pcm,45,[words.map((ch,i)=>[ch,i<4?i*.24:1.8+(i-4)*.22])],1,undefined,timing);
+  assert.equal(timing.get(film.captions[1])?.('叶绿素'),film.speechStarts![0]+Math.round((1.8+3*.22)*FPS));
+  assert.equal(timing.get(film.captions[1])?.('叶绿素就开始减少'),undefined);
   assert.equal(film.frames,45*FPS);
   assert.equal(film.speechStarts?.length,7);
   assert.equal(film.captions.length,15);

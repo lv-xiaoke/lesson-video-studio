@@ -42,6 +42,7 @@ function guide(brief:Brief){
       scene:'discover',place:'garden',camera:'push',action:'jump',mood:'happy',prop:'leaf',left:'绿色变少',right:'显出黄色'
     }),
     '每个镜头必须有 title，写成观众能看懂的短标题。left 和 right 各 2 到 6 字，分别摘取口播中的两个画面要点，用于画面标签，避免照抄标题。选最能表现这句话的道具。以下六项必须从各自英文键选择，中文是释义 '+JSON.stringify(vocab),
+    '按口播先后写可看见的动作与结果。做对照时，左右短语必须对应实际比较的两项，保留各自的关键数字、单位和对象，避免 A/B、抽象结论或无关曲线。没有数据就不补数字。步骤用“先…，再…，最后…”等自然短句。用同一个例子时前后沿用相同的物件和数字。',
     plan.style==='pixel'?'具体科学原理需要演示时，可在中段个别镜头加 graphic，其他镜头保持角色表演。可用图解键 '+JSON.stringify(graphicNames):
       '每镜可附加 graphic 选择与本镜原理相符的图解，通用主题用 flow、steps、layers、network、filter、versus。可用键 '+JSON.stringify(graphicNames),
     '第一镜 hook，最后一镜 wrap，首尾不要重复。至少 '+Math.max(5,Math.min(n-1,8))+' 种不同 scene，避免相邻重复，至少三种布景。chat 是对话，store 归档，route 传递，compare 并排对照，search 筛选，map 展示过程。',

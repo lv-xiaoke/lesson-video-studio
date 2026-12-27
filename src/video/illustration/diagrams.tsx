@@ -1,4 +1,5 @@
 import React from 'react';
+import type {searchExample} from '../../shared/demonstration';
 import type {Graphic} from '../../shared/diagrams';
 
 export type Palette={paper:string;panel:string;ink:string;muted:string;accent:string;second:string;warm:string;soft:string;mono:boolean};
@@ -7,7 +8,7 @@ const PI=Math.PI;
 const limit=(v:number)=>Math.min(1,Math.max(0,v));
 const move=(v:number)=>{const t=limit(v);return t*t*(3-2*t)};
 const at=(x:number,y:number,s=1)=>'translate('+x+' '+y+') scale('+s+')';
-type Context={c:Palette;u:number;t:number;phase:number;index:number;id:string;words:string};
+type Context={c:Palette;u:number;t:number;phase:number;index:number;id:string;words:string;labels:[string,string];search?:ReturnType<typeof searchExample>};
 
 function Sun({c,t,r}:{c:Palette;t:number;r:number}){
   return <g>
@@ -119,22 +120,33 @@ function Sensor({c,t,phase,words}:Context){
     <text x={139} y={238} textAnchor="middle" fontSize={23} fontWeight={700} fill={c.ink}>光线传感器</text>
   </g>
 }
-function Lookup({c,u,words}:Context){
-  const stage=/十一|十五|有序/.test(words)?(/十二|剩下|右侧|找到目标/.test(words)?2:/九到|右半|左半/.test(words)?1:0):0;
-  const s=Math.min(3,stage+Math.floor(Math.min(.999,u)*2));
-  const left=[1,9,9,11][s],right=[15,15,11,11][s],mid=[8,12,10,11][s];
+function Lookup({c,u,search}:Context){
+  if(!search)return <g textAnchor="middle">
+    {['左半区间','中间项','右半区间'].map((label,i)=><g key={label} transform={at(126+i*234,188)}>
+      <rect x="-104" y="-54" width="208" height="108" rx="12" fill={i===1?c.accent:c.panel} stroke={c.muted} strokeWidth="2"/>
+      <text y="12" fontSize="33" fontWeight="700" fill={i===1?c.paper:c.ink}>{label}</text>
+    </g>)}
+    <path d={'M360 '+(43+24*move(u))+'V114M346 100L360 114L374 100'} stroke={c.accent} strokeWidth="5" fill="none"/>
+    <text x="360" y="325" fontSize="34" fill={c.ink}>比较目标和中间项，再缩小范围</text>
+  </g>;
+  const {steps,low,high,needle,selected}=search,n=high-low+1;
+  const s=selected??Math.min(steps.length-1,Math.floor(u*steps.length));
+  const {left,right,mid}=steps[s],gap=Math.min(95,660/n),width=gap-5;
+  const x=(v:number)=>360+(v-(low+high)/2)*gap;
+  const missing=s===steps.length-1&&mid!==needle;
   return <g textAnchor="middle">
-    <text x="358" y="61" fontSize="25" fontWeight="600" fill={c.muted}>有序数列 · 示例目标 11</text>
-    {many(15).map(i=>{
-      const active=i+1>=left&&i+1<=right,pick=i+1===mid;
-      return <g key={i} transform={at(50+i*44,190+(active?0:22))} opacity={active?1:.28}>
-        <rect x="-19" y="-31" width="38" height="62" rx={8} stroke={pick?c.accent:c.muted} strokeWidth={pick?4:1.7} fill={pick?c.accent:c.panel}/>
-        <text fontSize={22} y="8" fill={pick?c.paper:c.ink} fontWeight="bold">{i+1}</text>
+    <text x="358" y="61" fontSize="28" fontWeight="600" fill={c.muted}>有序数列 · 目标 {needle}</text>
+    {many(n).map(i=>{
+      const v=low+i,active=v>=left&&v<=right,pick=v===mid;
+      return <g key={i} transform={at(x(v),190+(active?0:22))} opacity={active?1:.28}>
+        <rect x={-width/2} y="-31" width={width} height="62" rx={8} stroke={pick?c.accent:c.muted} strokeWidth={pick?4:1.7} fill={pick?c.accent:c.panel}/>
+        <text fontSize={Math.min(27,width*1.4/String(v).length)} y="8" fill={pick?c.paper:c.ink} fontWeight="bold">{v}</text>
         {pick&&<path d="M0-98V-49M-13 -62L0-49L13-62" stroke={c.accent} strokeWidth={4} strokeLinecap="round" fill="none"/>}
       </g>
     })}
-    <path d={'M'+(50+(left-1)*44-17)+' 248v19h'+((right-left)*44+34)+'v-19'} strokeWidth={4} stroke={c.accent} fill="none"/>
-    <text x="360" y="335" fontSize="30" fontWeight="bold" fill={c.ink}>{mid===11?'命中目标 11':mid+' '+(mid<11?'＜':'＞')+' 11　'+(mid<11?'向右查找':'向左查找')}</text>
+    <path d={'M'+(x(left)-width/2)+' 248v19h'+((right-left)*gap+width)+'v-19'} strokeWidth={4} stroke={c.accent} fill="none"/>
+    <text x="360" y="335" fontSize="30" fontWeight="bold" fill={c.ink}>{mid===needle?'命中目标 '+needle:missing?'范围已空，未找到 '+needle:
+      mid+' '+(mid<needle?'＜':'＞')+' '+needle+'　'+(mid<needle?'向右查找':'向左查找')}</text>
   </g>
 }
 function Cycle({c,t}:Context){
@@ -257,18 +269,22 @@ function Flow({c,t,phase,u}:Context){
     <circle cy="89" cx={112+496*move(u)} r={11} fill={c.warm}/>
   </g>
 }
-function Versus({c,phase,t}:Context){
-  return <g>
-    {[0,1].map(i=><g key={i} transform={at(172+375*i,200)} opacity={i?.35+phase*.65:1-phase*.26}>
-      <rect x={-139} y={-145} width={278} height={290} rx={28} fill={c.panel} stroke={i?c.accent:c.muted} strokeWidth={3}/>
-      <text y={-84} textAnchor="middle" fontSize="30" fontWeight={700} fill={c.ink}>{i?'B':'A'}</text>
-      {many(5).map(j=><g key={j} transform={at(-86+j*43,28)}>
-        <circle cy={i?0:Math.cos(j*5)*52} r="15" fill={i?c.accent:c.second}/>
-        {j!==4&&<path d={i?'M16 0H28':'M0 '+Math.cos(j*5)*52+'L43 '+Math.cos((j+1)*5)*52} stroke={i?c.accent:c.second} strokeWidth={4}/>}
-      </g>)}
-      <circle r="6" cy="105" cx={-94+(t*62%(i?188:376))/(i?1:2)} fill={c.warm}/>
-    </g>)}
-    <path d="M360 32V360" stroke={c.muted} strokeWidth="2" strokeDasharray="7 7"/>
+function Versus({c,phase,labels,words}:Context){
+  // No measured series means no chart. Use the editor's real labels, then reveal
+  // the matching spoken fragments if there are two concise sides to compare.
+  const parts=words.split(/[，,。！？；;]+/).map(t=>t.trim()).filter(Boolean);
+  const quotes=parts.length===2&&parts.every(p=>p.length<=19)?parts:[];
+  return <g textAnchor="middle">
+    {labels.map((label,i)=>{
+      const color=i?c.accent:c.second;
+      const reveal=i?phase:1,quote=quotes[i]&&quotes[i]!==label?quotes[i]:'';
+      return <g key={i} transform={at(360,102+193*i+(1-reveal)*20)} opacity={i?.12+.88*reveal:1-phase*.23}>
+        <rect x={-324} y={-73} width={648} height={146} rx={19} fill={c.panel} stroke={color} strokeWidth={3}/>
+        <path d="M-298 -41V41" stroke={color} strokeWidth="8" strokeLinecap="round"/>
+        <text y={quote?-5:17} fontSize={Math.min(49,535/label.length)} fontWeight={800} fill={color}>{label}</text>
+        {quote&&<text y={42} fontSize={Math.min(29,554/quote.length)} fill={c.ink}>{quote}</text>}
+      </g>
+    })}
   </g>
 }
 function Steps({c,u}:Context){

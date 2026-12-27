@@ -8,6 +8,7 @@ import {managedPath} from '../storage/index.ts';
 import {artNames,storyNames,maxSeconds,validId,type Analysis,type Profile,type Structure,type Art} from '../../shared/reference.ts';
 import {FPS,type Detail} from '../../shared/pixel.ts';
 import type {RefTask,StudioStore} from './store.ts';
+import {gridSamples,gridSize,gridWidth,gridHeight,pixelGrid} from './pixel-grid.ts';
 
 const run=promisify(execFile);
 const width=96,height=54,stride=width*height*3;
@@ -51,7 +52,7 @@ export function fromMovie(movie:Detail):Analysis{
 
 // Compare adjacent downsampled frames in RGB. A robust threshold and temporal suppression
 // reduce false positives from subtle animation, subtitles, fades and close camera moves.
-export function visualFeatures(raw:Buffer,rate:number,seconds:number){
+export function visualFeatures(raw:Buffer,rate:number,seconds:number,luma?:Buffer){
   const n=Math.floor(raw.length/stride);
   if(!n)throw new Error('视频中没有可解码的画面');
   const distances:number[]=[],colors=new Map<number,{count:number;sums:number[]}>();
@@ -92,14 +93,16 @@ export function visualFeatures(raw:Buffer,rate:number,seconds:number){
     if(score>Math.max(6,1.28*Math.max(before,after)))cuts.push(t);
   }
   cuts.sort((a,b)=>a-b);
+  const pixelated=!!luma&&pixelGrid(luma)&&saturation>12&&white<.42;
   let style:Art='clean';
   if(saturation<11&&white>.48)style='ink';
   else if(white>.42&&edges>.036)style='lesson';
-  else if(dark>.47&&edges>.085&&saturation>19)style='pixel';
+  else if(pixelated||(!luma&&dark>.47&&edges>.085&&saturation>19))style='pixel';
   else if(dark>.50||saturation>50)style='science';
   else if(edges>.095)style='lesson';
   const visualNote='取样 '+n+' 帧。'+(light<106?'暗色为主':light>168?'亮色为主':'明暗适中')+'，'+
-    (saturation<12?'接近黑白':saturation>50?'颜色鲜明':'色彩柔和')+'，'+(edges>.085?'细节较多':'大块留白或色面较多')+'。最接近的模板为'+artNames[style]+'。';
+    (saturation<12?'接近黑白':saturation>50?'颜色鲜明':'色彩柔和')+'，'+(edges>.085?'细节较多':'大块留白或色面较多')+'。'+
+    (pixelated?'多帧可见规则像素边缘与平坦色块。':'')+'最接近的模板为'+artNames[style]+'。';
   return {starts:cuts,style,accent,visualNote};
 }
 function voiceWindows(seconds:number){
@@ -150,7 +153,13 @@ export async function analyze(task:RefTask,store:StudioStore):Promise<Analysis>{
   const rate=seconds<=240?4:seconds<=600?2:1;
   const input=['-nostdin','-loglevel','error','-y','-threads','2',...media,'-map','0:V:0','-t',String(seconds)];
   const raw=await mediaCommand('ffmpeg',[...input,'-an','-vf','fps='+rate+',scale=96:54:flags=area,format=rgb24','-frames:v','1201','-f','rawvideo','pipe:1'],stride*1202);
-  const stats=visualFeatures(raw,rate,seconds);
+  // Bound the extra pass, including on a long upload. A failed optional probe
+  // must not prevent the original cut, colour and speech analysis.
+  const span=Math.min(seconds,60);
+  const luma=await mediaCommand('ffmpeg',[...input.slice(0,-2),'-t',String(span),'-an','-vf',
+    'fps='+gridSamples+'/'+span+',scale='+gridWidth+':'+gridHeight+':flags=area,format=gray',
+    '-frames:v',String(gridSamples),'-f','rawvideo','pipe:1'],gridSize*(gridSamples+1)).catch(()=>undefined);
+  const stats=visualFeatures(raw,rate,seconds,luma?.length?luma:undefined);
   const at=Array.from({length:6},(_,i)=>round((i+.5)*seconds/6));
   const file=async(name:string,cmd:string[])=>{
     const tmp=join(dir,'tmp-'+name);

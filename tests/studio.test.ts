@@ -320,3 +320,143 @@ test('studio HTTP write, background director, and manual review complete with a 
     }
   }
 });
+
+import {gridSize,gridWidth,pixelGrid} from '../src/server/studio/pixel-grid.ts';
+import {visualFeatures} from '../src/server/studio/analysis.ts';
+import {demonstrationLabel,planDemonstrations,searchExample,type CueTiming} from '../src/shared/demonstration.ts';
+import {type Film,type Shot} from '../src/shared/pixel.ts';
+
+test('a stable pixel grid overrides a dark diagram guess without changing cut times or the palette',()=>{
+  const rgb=Buffer.alloc(96*54*3*12);
+  for(let i=0;i<rgb.length;i+=3)rgb.set(i<rgb.length/2?[18,30,62]:[90,48,36],i);
+  const luma=Buffer.alloc(gridSize*4);
+  for(let i=0;i<luma.length;i++){
+    const x=i%gridWidth,y=Math.floor((i%gridSize)/gridWidth);
+    luma[i]=((x>>4)+(y>>4))%2?27:142;
+  }
+  const dark=visualFeatures(rgb,4,3),pixel=visualFeatures(rgb,4,3,luma);
+  assert.equal(dark.style,'science');assert.equal(pixel.style,'pixel');
+  assert.deepEqual(pixel.starts,dark.starts);assert.equal(pixel.accent,dark.accent);
+  assert.match(pixel.visualNote,/像素边缘/);
+  assert.equal(pixelGrid(Buffer.alloc(0)),false);
+  assert.equal(pixelGrid(luma.subarray(0,gridSize)),false);
+  for(let i=0;i<luma.length;i++)if((i%gridSize)<296*gridWidth)luma[i]=34;
+  assert.equal(pixelGrid(luma),false,'caption band alone is not pixel art');
+  assert.equal(visualFeatures(rgb,4,3,luma).style,'science');
+});
+
+test('reanalyzing uploads refreshes untouched fields, preserves corrections and leaves approved snapshots unchanged',()=>{
+  const {p,studio}=setup();
+  try{
+    const r=studio.addReference(randomUUID(),'片段','corrected-upload',{kind:'upload',path:'private/a.mp4',extension:'mp4'},analysis);
+    studio.editReference(r.id,{revision:r.revision,style:'pixel',accent:'#ffeedd',count:6});
+    const before=studio.brief({...base,reference:{id:r.id,choices:allTraits}});
+    const fresh:Analysis={...analysis,detected:{...analysis.detected,structure:'story',style:'pixel',starts:[0,4,14,17,24]}};
+    studio.retryReference(r.id);studio.claimReference();
+    const next=studio.completeReference(r.id,fresh);
+    assert.equal(next.profile!.style,'pixel');assert.equal(next.profile!.structure,'story');
+    assert.equal(next.profile!.accent,'#ffeedd');assert.equal(next.profile!.starts.length,6);
+    assert.equal(next.customized,true);assert.equal(before.reference!.structure,'contrast');
+    studio.retryReference(r.id);studio.claimReference();studio.failReference(r.id,'读取失败');
+    assert.equal(studio.reference(r.id).status,'ready');
+    assert.deepEqual(studio.reference(r.id).profile,next.profile);
+    const a=studio.addReference(randomUUID(),'只改画风','style-only',{kind:'upload',path:'private/b.mp4',extension:'mp4'},analysis);
+    studio.editReference(a.id,{revision:a.revision,style:'pixel'});
+    studio.retryReference(a.id);studio.claimReference();const updated=studio.completeReference(a.id,fresh);
+    assert.equal(updated.customized,false);assert.deepEqual(updated.profile,fresh.detected);
+  }finally{p.close()}
+});
+
+function narrated(lines:string[],patch:Partial<Shot>={}):Film{
+  const b=offlineBoard({...base,prompt:examples[0]});
+  const shots=lines.map((line,i)=>({...b.shots[i],graphic:undefined,title:'测试',left:'之前',right:'之后',
+    lines:[line] as [string],...patch}));
+  return previewFilm({...b,shots},base);
+}
+
+test('page examples follow the narration, with context for actions but no hard-coded title or numbers',()=>{
+  const f=narrated(['我问 AI，回答第七十五页，翻到末页才发现全书只有五十二页。',
+    '小狗没带课本，却要填空，它照着题目往下猜。','模型预测下面的文字，没核对原文，接出了页码。',
+    '这种错误叫幻觉，答案很顺口。','先翻回书，查证原文和页码。']);
+  f.shots[3].graphic='versus';
+  const plans=planDemonstrations(f);
+  assert.deepEqual(plans.map(d=>d?.kind),['pages','fill','predict','bounds','verify']);
+  for(const [i,d] of plans.entries()){
+    assert.ok(d&&'claim' in d);
+    assert.equal(d.claim,75);assert.equal(d.last,52);
+    assert.ok(d.first>=0&&d.second>d.first&&d.finish>d.second&&d.finish<f.shots[i].frames);
+  }
+  assert.match(demonstrationLabel(plans[3]!),/75.*52/);
+  assert.deepEqual(plans,f.demonstrations);
+  const changed=narrated(['这本书一共十二页，助手说在第１７页。']).demonstrations![0];
+  assert.ok(changed?.kind==='reverse');assert.equal(changed.claim,17);assert.equal(changed.last,12);
+  const inside=narrated(['他说第十三页，全书有一百零二页。']).demonstrations![0];
+  assert.ok(inside?.kind==='pages'&&inside.claim===13&&inside.last===102);
+});
+
+test('separate shots can establish a page pair, but future, changed and uncertain facts do not leak',()=>{
+  const plans=narrated(['AI 说在第八页。','翻到最后，这本书一共六页。','换个例子，另一台设备坏了。','这种错误叫幻觉。']).demonstrations!;
+  assert.equal(plans[0],null);assert.ok(plans[1]?.kind==='pages');assert.equal(plans[1].claim,8);
+  assert.equal(plans[2],null);assert.equal(plans[3],null);
+  for(const s of ['他说第十页，全书至少八页。','他说第九页或第十页，全书只有八页。','他说第0页，全书有五页。',
+    '他说第一千二页，只有十页。','他说第九页，另一本书只有八页。','他说第九页，全书只有几页。','第十页到第二十页。']){
+    assert.equal(narrated([s]).demonstrations![0],null,s);
+  }
+});
+
+test('manual art survives round trips and untrusted animation data is rejected',()=>{
+  const b=offlineBoard(base);
+  b.shots[0].lines=['AI 答第七页，全书只有六页。'];
+  b.shots[0].manualVisual=true;
+  const saved=readBoard(b,base.seconds);
+  assert.equal(saved.shots[0].manualVisual,true);
+  assert.equal(previewFilm(saved,base).demonstrations![0],null);
+  assert.throws(()=>readBoard({...b,shots:b.shots.map(s=>({...s,manualVisual:'false'}))},base.seconds),/画面模式/);
+  assert.throws(()=>readBoard({...b,shots:b.shots.map(s=>({...s,demonstrations:[]}))},base.seconds),/制片参数/);
+  delete saved.shots[0].manualVisual;
+  assert.equal(previewFilm(saved,base).demonstrations![0]?.kind,'pages');
+});
+
+test('the action clock prefers aligned speech and falls back to the caption containing a cue',()=>{
+  const f=narrated(['AI 说第十页，翻到末页，全书只有七页。']);
+  const caption=(text:string,startMs:number,endMs:number)=>({text,startMs,endMs,timestampMs:null,confidence:null});
+  f.captions=[caption('AI 说第十页，',1000,4000),caption('翻到末页，',5500,7100),caption('全书只有七页。',7900,10100)];
+  const fallback=planDemonstrations(f)[0];
+  assert.ok(fallback?.kind==='pages');assert.equal(fallback.second,165);
+  assert.ok(fallback.first>=30&&fallback.first<120&&fallback.finish>237);
+  const clock:CueTiming=new Map();
+  clock.set(f.captions[0],prefix=>prefix==='AI说'?102:undefined);
+  clock.set(f.captions[1],()=>168);
+  const timed=planDemonstrations(f,clock)[0];
+  assert.ok(timed?.kind==='pages');assert.equal(timed.first,102);assert.equal(timed.second,168);
+  assert.equal(timed.finish,fallback.finish);
+});
+
+test('real quantities, ordered actions and directional transfers bind only to matching clauses',()=>{
+  const plan=(line:string)=>narrated([line]).demonstrations![0];
+  for(const [line,unit,values] of [
+    ['耗时从1.25秒缩短到0.5秒。','秒',[1.25,.5]],['原来十五分钟，现在只需两分钟。','分钟',[15,2]],
+    ['原来是两百毫升，后来减至七十毫升。','毫升',[200,70]],['从80%下降到0%。','%',[80,0]]
+  ] as const){
+    const q=plan(line);assert.ok(q?.kind==='quantity',line);assert.equal(q.unit,unit);assert.deepEqual(q.values,values);
+  }
+  for(const s of ['从12秒到3分钟。','原来约八秒，现在大约两秒。','原来十秒，之后八秒，现在五秒。','只比较两种方法。','先试一试。'])assert.equal(plan(s),null,s);
+  const seq=plan('先打开文件，再选中段落，最后保存。');
+  assert.ok(seq?.kind==='sequence');assert.deepEqual(seq.steps.map(s=>s.text),['打开文件','选中段落','保存']);
+  const ok=plan('浏览器把请求发给服务器。');
+  assert.ok(ok?.kind==='transfer');assert.deepEqual([ok.from,ok.item,ok.to,ok.blocked],['浏览器','请求','服务器',false]);
+  const stop=plan('图片没有从服务器传到浏览器。');
+  assert.ok(stop?.kind==='transfer');assert.deepEqual([stop.from,stop.item,stop.to,stop.blocked],['服务器','图片','浏览器',true]);
+  assert.equal(plan('如果浏览器把请求发给服务器。'),null);
+});
+
+test('binary search uses the spoken range and target and never exposes later examples',()=>{
+  const f=narrated(['从四到十二，按从小到大排好。','查找十，先看中间的八。','下次就找到目标。']);
+  assert.equal(searchExample(f,0),undefined);
+  const plan=searchExample(f,1);
+  assert.ok(plan);assert.equal(plan.selected,0);
+  assert.deepEqual(plan.steps,[{left:4,right:12,mid:8},{left:9,right:12,mid:10}]);
+  assert.equal(plan.needle,10);
+  for(const text of ['二分查找从中间开始。','从1到10只取偶数，查找8。','从1到9999查找1234。'])
+    assert.equal(searchExample(narrated([text]),0),undefined);
+});
