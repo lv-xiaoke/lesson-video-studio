@@ -261,7 +261,7 @@ function Wrap({frame}:{frame:Frame}){
 
 const scenes={hook:Hook,chat:Chat,inspect:Inspect,store:Cabinet,route:Conveyor,compare:Compare,search:Search,map:Pathway,discover:Discovery,wrap:Wrap};
 
-export function StoryFrame({frame,film,index}:{frame:Frame;film:Film;index:number}){
+export function StoryFrame({frame,film,index,clean=false}:{frame:Frame;film:Film;index:number;clean?:boolean}){
   const {g,f,shot:t}=frame;
   const demo=(!film.visual||film.visual==='pixel')?film.demonstrations?.[index]:null;
   if(!demo&&usesDiagram(film,index))return <DiagramFrame film={film} index={index} f={f}/>;
@@ -280,12 +280,12 @@ export function StoryFrame({frame,film,index}:{frame:Frame;film:Film;index:numbe
       <Background frame={frame}/>
       <Scene frame={frame} title={film.title}/>
     </g>}
-    {px(0,147,320,33,C.ink,.36)}
-    {show&&<g transform={st(160,160)}>
+    {!clean&&px(0,147,320,33,C.ink,.36)}
+    {!clean&&show&&<g transform={st(160,160)}>
       {tile(-w/2,-11,w,22,C.abyss,3,.91)}
       <Txt x={0} y={-.5} c={C.light} sz={sz} shade={C.ink} weight={700}>{text}</Txt>
     </g>}
-    {film.shots.map((s,i)=>{
+    {!clean&&film.shots.map((s,i)=>{
       const x=6+Math.round(s.from/film.frames*308),width=round(s.frames/film.frames*308)-1;
       const filled=round(part(g,s.from,s.from+s.frames)*width);
       return <g key={i}>{px(x,175,width,2,C.light,.23)}{px(x,175,filled,2,i===index?C.yellow:C.mint)}</g>

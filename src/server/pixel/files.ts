@@ -40,6 +40,9 @@ export function inspect(movie:Movie):Detail {
 export function deliver(req:Request,movie:Movie,name:string) {
   const contentType=assetType(name,movie.status);
   const path=join(movieDir(movie.id),name);
+  return streamAsset(req,path,contentType,name,movie.title);
+}
+export function streamAsset(req:Request,path:string,contentType:string,name:string,title:string) {
   const size=statSync(path,{throwIfNoEntry:false})?.size;
   if(!size)throw new NotFoundError('成片文件不可用');
   const range=req.headers.get('range');
@@ -54,7 +57,7 @@ export function deliver(req:Request,movie:Movie,name:string) {
   headers.set('Content-Length',String(end-start+1));
   if(new URL(req.url).searchParams.has('download')){
     const ext=name.split('.').at(-1);
-    const stem=movie.title.replace(/[\\/:*?"<>|]/g,'').slice(0,48);
+    const stem=title.replace(/[\\/:*?"<>|]/g,'').slice(0,48).toWellFormed();
     headers.set('Content-Disposition',"attachment; filename=\""+name+"\"; filename*=UTF-8''"+encodeURIComponent(stem+'.'+ext).replaceAll("'","%27"));
   }
   const stream=req.method==='HEAD'?null:Readable.toWeb(createReadStream(path,{start,end})) as ReadableStream<Uint8Array>;

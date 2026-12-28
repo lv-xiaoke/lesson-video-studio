@@ -192,6 +192,7 @@ export function Screening({id}:{id:string}){
         </div>
         {(ready||failed)&&<div className="zzStudio film-operations">
           <span>第 {movie.version??1} 版 · {movie.brief.story?'面馆短剧':artNames[planFor(movie.brief).style]}</span>
+          {ready&&film&&<Link className="link" href={'/pixel/'+id+'/hybrid'}><Icon name="edit"/>混合制作</Link>}
           {ready&&<button className="link" disabled={working} onClick={()=>reuse('reference')}><Icon name="use"/>用这版做新片</button>}
           {ready&&!movie.brief.story&&<button className="link" disabled={working} onClick={()=>reuse('board')}><Icon name="edit"/>复制分镜再改</button>}
           <button className="link subtle danger-text" disabled={working} onClick={()=>setDeleting(true)}><Icon name="trash"/>删除第 {movie.version??1} 版</button>

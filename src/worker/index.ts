@@ -19,6 +19,8 @@ import { StudioStore } from '../server/studio/store.ts';
 import { workStudio } from '../server/studio/work.ts';
 import { PixelStore } from '../server/pixel/store.ts';
 import { produce, failureMessage } from '../server/pixel/produce.ts';
+import { HybridStore } from '../server/hybrid/store.ts';
+import { workHybrid } from '../server/hybrid/process.ts';
 
 // Dedicated SQLite transaction provides an OS-released lock on process exit.
 const guard = acquireWorkerGuard(join(dataRoot(), 'worker-guard.sqlite'));
@@ -28,6 +30,7 @@ const ai = new AiStore(store);
 const voices = new VoiceStore(store);
 const imports = new VoiceImportStore(store);
 const pixels = new PixelStore(store);
+const hybrid = new HybridStore(store);
 const studio = new StudioStore(store);
 let stopping = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { stopping = true; console.log('正在等待当前任务结束后退出…'); });
@@ -37,6 +40,7 @@ ai.recoverInterrupted();
 voices.recoverInterrupted();
 imports.recoverInterrupted();
 pixels.recoverInterrupted();
+hybrid.recover();
 studio.recoverInterrupted();
 console.log('知帧后台制作程序已启动，等待导出任务。');
 try {
@@ -75,6 +79,10 @@ try {
         console.error('短片 ' + movie.id + ' ' + message);
       }
     }
+    if (stopping) break;
+    const edit = hybrid.claim();
+    if (edit) await workHybrid(hybrid, edit);
+    if (stopping) break;
     const job = store.claim();
     if (!job) { if (!worked && !movie && !speechJob && !aiJob && !preview && !imported) await pause(1000); continue; }
     console.log(`开始制作 ${job.id}，项目版本 ${job.version}`);

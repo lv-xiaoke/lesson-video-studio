@@ -56,6 +56,7 @@ function MovieCard({group,act,picker=false}:{group:Movie[];act:Handlers;picker?:
     link={route} duration={clock(m.brief.seconds)} art={done?<img src={poster(m.id)} alt="" loading="lazy"/>:<StudioArt/>}>
     {done?<button disabled={act.working} className="link" onClick={()=>act.source(m.id,'movie')}><Icon name="use"/>用作参考</button>:
       <a className="link" href={route}>{failed?'查看原因':'查看进度'}</a>}
+    {done&&!picker&&<a className="link" href={route+'/hybrid'}>混合制作</a>}
     {group.length>1&&<select className="take-select" aria-label={m.title+' 版本'} value={m.id} onChange={e=>setId(e.target.value)}>
       {group.map(v=><option key={v.id} value={v.id}>第 {v.version} 版{v.status==='succeeded'?'':' · '+(v.status==='failed'?'已暂停':'制作中')}</option>)}
     </select>}

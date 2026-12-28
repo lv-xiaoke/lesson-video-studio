@@ -1,0 +1,32 @@
+.preview{container-type:inline-size;min-width:0}
+.tools,.versions,.modes,.selectors,.error{display:flex;align-items:center}
+.preview .tools{justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.versions{flex-wrap:wrap;gap:4px;min-width:0}
+.modes{gap:2px;padding:3px;border-radius:9px;background:#eff4f1}
+.preview .tools button,.preview .versions select,.preview .error button{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;
+  min-height:32px;padding:5px 10px;border:1px solid transparent;border-radius:7px;
+  background:transparent;color:#52665e;font-size:13px;line-height:1.45;font-weight:500;cursor:pointer
+}
+.preview .tools button:hover,.preview .versions select:hover,.preview .error button:hover{color:#0a5841;background:#e4f2e9}
+.preview .versions button[aria-pressed=true],.preview .versions select:has(option:checked:not([disabled])){
+  background:#e4f3eb;color:#0b6046;font-weight:650;border-color:#b5d8c6
+}
+.preview .modes button[aria-pressed=true]{color:#105f44;background:white;font-weight:650;box-shadow:0 1px 3px #133d2920}
+.preview .versions select{max-width:150px;border-color:#d6e1da;text-overflow:ellipsis}
+.stage{background:#101923;overflow:hidden;border-radius:11px}
+.preview .selectors select{
+  flex:1 1 0;width:0;min-width:0;height:36px;padding:0 10px;color:#e5f7ef;background:#1c2b35;
+  border:0;border-radius:0;font-size:13px;font-weight:550;cursor:pointer;color-scheme:dark;text-overflow:ellipsis
+}
+.preview .selectors select+select{border-left:1px solid #415257}
+.preview .selectors select:focus-visible{outline:2px solid #8ee8c5;outline-offset:-3px}
+.preview .note,.preview .error{margin:8px 0 0;font-size:12px;line-height:1.6;color:#60756a}
+.preview .error{gap:10px;color:#aa392c}
+.preview .error button{color:inherit;border-color:#e4c4bc}
+@container (max-width:570px){
+  .preview .tools{gap:6px}
+  .preview .tools button,.preview .versions select{padding:4px 7px}
+  .preview .versions select{max-width:120px}
+  .preview .selectors select{padding:0 4px;font-size:12px}
+}

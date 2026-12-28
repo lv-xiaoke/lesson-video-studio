@@ -229,6 +229,9 @@ export class StudioStore {
         title=movie.title;status=movie.status;seconds=movie.brief.seconds;version=movie.version;
         if(this.db.prepare("SELECT 1 FROM pixel_movies WHERE status IN ('queued','running') AND json_extract(spec,'$.sourceId')=?").get(id))
           throw new ConflictError('正在使用该版本重制影片，请等制作结束');
+        if(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hybrid_jobs'").get()&&
+          this.db.prepare("SELECT 1 FROM hybrid_jobs WHERE movie=? AND status IN ('queued','running')").get(id))
+          throw new ConflictError('正在为该版本制作镜头或导出混合版，请等制作结束');
       }else if(kind==='reference'){
         const ref=this.reference(id);
         title=ref.title;status=ref.status;seconds=ref.profile?.seconds;
